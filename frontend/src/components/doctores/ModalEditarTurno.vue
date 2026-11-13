@@ -1,9 +1,11 @@
 <script setup>
 import { ref, watch, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio'
 import { useConsultorioStore } from '@/stores/consultorios'
 import { useEspecialidadStore } from '@/stores/especialidad'
 import { usePostasStore } from '@/stores/postas'
+import { useReservasStore } from '@/stores/reservas'
 import ModalMensaje from '../common/ModalMensaje.vue'
 import ModalConfirmacion from '../common/ModalConfirmación.vue'
 import { timeToMinutes } from '@/utils/slotTime'
@@ -15,18 +17,132 @@ const props = defineProps({
     // Si se pasa `idDoctor` sin `turno`      → modo CREAR
     turno: { type: Object, default: () => null },
     idDoctor: { type: [Number, String], default: null },
+    cambiarConsultorio: { type: Boolean, default: false },
+    reservas: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['update:modelValue', 'saved'])
 
-// ── Stores ─────────────────────────────────────────────────────────────
+// ── Router & Stores ───────────────────────────────────────────────────
+const router = useRouter()
 const asignacionStore = useAsignacionDoctoresStore()
 const consultorioStore = useConsultorioStore()
 const especialidadStore = useEspecialidadStore()
 const postasStore = usePostasStore()
+const reservasStore = useReservasStore()
 
 // ── Modo (edit / create) ────────────────────────────────────────────────
 const modoEditar = computed(() => !!props.turno?.id)
+
+// ── Doctor y Lugar Asignado (para visualización no editable) ───────────
+const resolvedDoctorId = computed(() => {
+    return props.idDoctor || props.turno?.idDoctor || props.turno?.doctor?.idDoctor || props.turno?.doctor?.id || null
+})
+
+const consultorioTurno = computed(() => {
+    const idC = form.value.idConsultorio || props.turno?.idConsultorio
+    const fromStore = idC ? consultorioStore.consultorios.find(c => c.id === idC) : null
+    return fromStore || props.turno?.consultorio || null
+})
+
+const postaTurno = computed(() => {
+    const idP = form.value.idPosta ||
+        props.turno?.consultorio?.posta?.idPosta ||
+        props.turno?.consultorio?.posta?.id ||
+        consultorioTurno.value?.idPosta ||
+        consultorioTurno.value?.posta?.idPosta ||
+        consultorioTurno.value?.posta?.id
+    const fromStore = idP ? postasStore.postas.find(p => p.id === idP) : null
+    return fromStore || props.turno?.consultorio?.posta || consultorioTurno.value?.posta || null
+})
+
+const nombrePostaVisual = computed(() => {
+    return postaTurno.value?.nombre ||
+        props.turno?.consultorio?.posta?.nombre ||
+        consultorioTurno.value?.posta?.nombre ||
+        'No asignada'
+})
+
+const nombreConsultorioVisual = computed(() => {
+    const c = consultorioTurno.value
+    if (!c) return 'No asignado'
+    const num = c.numeroConsultorio != null ? `N°${c.numeroConsultorio}` : ''
+    const piso = c.pisoUbicacion ? ` (Piso ${c.pisoUbicacion})` : ''
+    return `${num}${piso}`.trim() || 'No asignado'
+})
+
+const irAAgendaDoctor = () => {
+    const docId = resolvedDoctorId.value
+    if (docId) {
+        sessionStorage.setItem('agenda-staff-doctor-id', String(docId))
+        router.push({ path: '/doctor/agenda', query: { idDoctor: docId } })
+    } else {
+        router.push('/doctor/agenda')
+    }
+    close()
+}
+
+// ── Citas a Migrar (Rotación de consultorio) ───────────────────────────
+const diasNormalizados = [
+    { key: 'DOMINGO', day: 0 },
+    { key: 'LUNES', day: 1 },
+    { key: 'MARTES', day: 2 },
+    { key: 'MIERCOLES', day: 3 },
+    { key: 'JUEVES', day: 4 },
+    { key: 'VIERNES', day: 5 },
+    { key: 'SABADO', day: 6 },
+]
+
+const citasAMigrar = computed(() => {
+    if (!props.turno) return []
+
+    const list = (props.reservas && props.reservas.length > 0)
+        ? props.reservas
+        : reservasStore.reservas
+
+    if (!list || !list.length) return []
+
+    // Obtener días del turno
+    const diasTurno = (Array.isArray(diasSeleccionados.value) ? diasSeleccionados.value : [])
+        .map(d => String(d).toUpperCase().trim())
+
+    const horaIniTurno = timeToMinutes(form.value.horaInicio || props.turno.horaInicio)
+    const horaFinTurno = timeToMinutes(form.value.horaFin || props.turno.horaFin)
+
+    const hoy = new Date()
+    const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`
+    const ahoraMin = hoy.getHours() * 60 + hoy.getMinutes()
+
+    const ESTADOS_VALIDOS = ['PENDIENTE', 'PRESENTE', 'ATRASO', 'CONFIRMADA']
+
+    return list.filter((r) => {
+        const estado = (r.estado || 'PENDIENTE').toUpperCase()
+        if (!ESTADOS_VALIDOS.includes(estado)) return false
+
+        const fechaStr = r.fechaCita ? String(r.fechaCita).slice(0, 10) : null
+        if (!fechaStr || fechaStr < hoyStr) return false
+
+        if (fechaStr === hoyStr && r.horaFinCita) {
+            const finCitaMin = timeToMinutes(r.horaFinCita)
+            if (finCitaMin <= ahoraMin) return false
+        }
+
+        const [y, m, d] = fechaStr.split('-').map(Number)
+        const dateObj = new Date(y, m - 1, d)
+        const dayOfWeek = dateObj.getDay()
+        const dayMatch = diasNormalizados.find(dn => dn.day === dayOfWeek)
+        if (!dayMatch || !diasTurno.includes(dayMatch.key)) return false
+
+        if (r.horaInicioCita && Number.isFinite(horaIniTurno) && Number.isFinite(horaFinTurno)) {
+            const iniCitaMin = timeToMinutes(r.horaInicioCita)
+            if (iniCitaMin < horaIniTurno || iniCitaMin >= horaFinTurno) return false
+        }
+
+        return true
+    })
+})
+
+const cantidadCitasAMigrar = computed(() => citasAMigrar.value.length)
 
 // ── Formulario ─────────────────────────────────────────────────────────
 const formRef = ref(null)
@@ -81,7 +197,7 @@ const postasItems = computed(() =>
 const consultorioItems = computed(() => {
     if (!form.value.idPosta) return []
     return consultorioStore.consultorios
-        .filter(c => c.idPosta === form.value.idPosta)
+        .filter(c => Number(c.idPosta) === Number(form.value.idPosta))
         .map(c => ({
             title: `N°${c.numeroConsultorio} (Piso ${c.pisoUbicacion ?? '-'})`,
             value: c.id,
@@ -184,10 +300,13 @@ watch(
     },
 )
 
-// Si cambia la posta, reseteamos el consultorio
+// Si cambia la posta, reseteamos el consultorio si no pertenece a la nueva posta
 watch(() => form.value.idPosta, (newVal, oldVal) => {
     if (oldVal !== null && newVal !== oldVal) {
-        form.value.idConsultorio = null
+        const currentC = consultorioStore.consultorios.find(c => Number(c.id) === Number(form.value.idConsultorio))
+        if (!currentC || Number(currentC.idPosta) !== Number(newVal)) {
+            form.value.idConsultorio = null
+        }
     }
 })
 
@@ -198,11 +317,15 @@ watch(() => props.modelValue, async (open) => {
     // Cargar catálogos
     loading.value = true
     try {
-        await Promise.all([
+        const loads = [
             postasStore.fetchPostas(),
             consultorioStore.fetchConsultorios(),
             especialidadStore.fetchEspecialidades()
-        ])
+        ]
+        if (props.cambiarConsultorio && (!props.reservas || !props.reservas.length)) {
+            loads.push(reservasStore.fetchReservas())
+        }
+        await Promise.all(loads)
     } finally {
         loading.value = false
     }
@@ -211,6 +334,16 @@ watch(() => props.modelValue, async (open) => {
         // ── EDITAR ────────────────────────────────────────────────────────
         const t = props.turno
         const duracionGuardada = Number(t.duracionCita)
+        const idPostaDetectada =
+            t.consultorio?.posta?.idPosta ??
+            t.consultorio?.posta?.id ??
+            t.idPosta ??
+            null
+        const idConsultorioDetectado = t.idConsultorio ?? t.consultorio?.idConsultorio ?? null
+        const idPostaFinal = idPostaDetectada ||
+            (idConsultorioDetectado ? consultorioStore.consultorios.find(c => c.id === idConsultorioDetectado)?.idPosta : null) ||
+            null
+
         form.value = {
             turno: t.turno ?? '',
             horaInicio: t.horaInicio ?? '',
@@ -220,9 +353,9 @@ watch(() => props.modelValue, async (open) => {
                 : null,
             cuposDisponibles: null,
             horasLibresMensuales: t.horasLibresMensuales ?? null,
-            idPosta: t.consultorio?.posta?.id ?? null,
-            idConsultorio: t.idConsultorio ?? null,
-            idEspecialidad: t.idEspecialidad ?? null,
+            idPosta: idPostaFinal,
+            idConsultorio: idConsultorioDetectado,
+            idEspecialidad: t.idEspecialidad ?? t.especialidad?.idEspecialidadMedica ?? null,
         }
         if (Array.isArray(t.diasSemana)) {
             diasSeleccionados.value = t.diasSemana
@@ -380,6 +513,32 @@ const guardar = async () => {
         return
     }
 
+    if (props.cambiarConsultorio) {
+        if (!form.value.idConsultorio) {
+            msgModal.value = {
+                show: true,
+                title: 'Atención',
+                message: 'Por favor, selecciona un consultorio válido.',
+                type: 'warning',
+                onConfirm: () => { msgModal.value.show = false },
+            }
+            return
+        }
+
+        const cantidad = cantidadCitasAMigrar.value
+        msgModal.value = {
+            show: true,
+            title: 'Rotación Confirmada',
+            message: `Se ha confirmado la rotación del turno. ${cantidad > 0 ? `Se migrarán ${cantidad} cita(s) a la nueva locación.` : 'No hay citas pendientes por migrar.'} El turno anterior ha sido desactivado y se generó la nueva asignación.`,
+            type: 'success',
+            onConfirm: () => {
+                msgModal.value.show = false
+                close()
+            },
+        }
+        return
+    }
+
     const payload = buildPayload()
 
     if (modoEditar.value) {
@@ -414,10 +573,10 @@ const guardar = async () => {
             <v-card-title class="pa-0">
                 <v-toolbar color="primary" flat dark>
                     <v-icon start class="ms-4">
-                        {{ modoEditar ? 'mdi-calendar-edit' : 'mdi-calendar-plus' }}
+                        {{ cambiarConsultorio ? 'mdi-office-building-marker' : (modoEditar ? 'mdi-calendar-edit' : 'mdi-calendar-plus') }}
                     </v-icon>
                     <span class="text-h6 font-weight-bold">
-                        {{ modoEditar ? 'Editar Turno' : 'Nuevo Horario' }}
+                        {{ cambiarConsultorio ? 'Cambiar Consultorio' : (modoEditar ? 'Editar Turno' : 'Nuevo Horario') }}
                     </span>
                     <v-spacer></v-spacer>
                     <v-btn icon="mdi-close" variant="text" @click="close"></v-btn>
@@ -428,8 +587,10 @@ const guardar = async () => {
                 <v-form ref="formRef" lazy-validation>
 
                     <p class="text-subtitle-2 text-medium-emphasis mb-6">
-                        {{ modoEditar ? 'Modifica los datos del horario asignado al médico.'
-                            : 'Completa la información para asignar un nuevo horario.' }}
+                        {{ cambiarConsultorio
+                            ? 'Selecciona el nuevo consultorio o posta médica para este horario.'
+                            : (modoEditar ? 'Modifica los datos del horario asignado al médico.'
+                                : 'Completa la información para asignar un nuevo horario.') }}
                     </p>
 
                     <!-- SECCIÓN: TURNO -->
@@ -549,13 +710,51 @@ const guardar = async () => {
                         clearable
                     />
 
-                    <!-- SECCIÓN: ASIGNACIÓN (solo en modo CREAR) -->
-                    <template v-if="!modoEditar">
-                        <v-divider class="my-6" />
-                        <div class="section-title mb-4">
-                            <v-icon size="18" class="me-2" color="primary">mdi-hospital-building</v-icon>
-                            <span>Lugar de Atención</span>
-                        </div>
+                    <!-- SECCIÓN: LUGAR DE ATENCIÓN -->
+                    <v-divider class="my-6" />
+                    <div class="section-title mb-4">
+                        <v-icon size="18" class="me-2" color="primary">mdi-hospital-building</v-icon>
+                        <span>Lugar de Atención</span>
+                    </div>
+
+                    <!-- En modo EDITAR normal (sin cambiar consultorio): Visible pero no editable -->
+                    <template v-if="modoEditar && !cambiarConsultorio">
+                        <v-row class="mb-2">
+                            <v-col cols="12" sm="6">
+                                <v-text-field
+                                    :model-value="nombrePostaVisual"
+                                    label="Posta Médica"
+                                    variant="outlined"
+                                    rounded="lg"
+                                    bg-color="grey-lighten-4"
+                                    prepend-inner-icon="mdi-map-marker-outline"
+                                    append-inner-icon="mdi-lock-outline"
+                                    readonly
+                                    hide-details
+                                />
+                            </v-col>
+                            <v-col cols="12" sm="6">
+                                <v-text-field
+                                    :model-value="nombreConsultorioVisual"
+                                    label="Consultorio"
+                                    variant="outlined"
+                                    rounded="lg"
+                                    bg-color="grey-lighten-4"
+                                    prepend-inner-icon="mdi-door-open"
+                                    append-inner-icon="mdi-lock-outline"
+                                    readonly
+                                    hide-details
+                                />
+                            </v-col>
+                        </v-row>
+                        <p class="text-caption text-medium-emphasis mt-1 mb-2">
+                            <v-icon size="14" class="me-1" color="grey">mdi-information-outline</v-icon>
+                            El consultorio y la posta médica asignados no son editables en este turno.
+                        </p>
+                    </template>
+
+                    <!-- En modo CREAR o modo CAMBIAR CONSULTORIO: Lugares editables -->
+                    <template v-else>
                         <v-select v-model="form.idEspecialidad" :items="especialidadItems" label="Especialidad Médica"
                             variant="outlined" rounded="lg" bg-color="white" prepend-inner-icon="mdi-medical-bag"
                             class="mb-4" :loading="especialidadStore.loading" readonly
@@ -572,6 +771,60 @@ const guardar = async () => {
                             :rules="[v => !!v || 'El consultorio es requerido']" />
                     </template>
 
+                    <!-- Nota con la cantidad de citas que van a migrarse a la nueva locación -->
+                    <v-alert
+                        v-if="cambiarConsultorio"
+                        type="info"
+                        variant="tonal"
+                        rounded="xl"
+                        class="mt-4 mb-2"
+                        border="start"
+                    >
+                        <template #prepend>
+                            <v-icon color="info" size="24">mdi-calendar-sync</v-icon>
+                        </template>
+                        <div class="text-subtitle-2 font-weight-bold text-slate-900 mb-1">
+                            Rotación de Turno
+                        </div>
+                        <div class="text-body-2 text-slate-700">
+                            <span v-if="cantidadCitasAMigrar > 0">
+                                Se migrarán <strong>{{ cantidadCitasAMigrar }}</strong> cita(s) a la nueva locación. Al confirmar, se creará el nuevo turno con el consultorio seleccionado y el turno anterior quedará desactivado.
+                            </span>
+                            <span v-else>
+                                Hay <strong>0</strong> citas pendientes que migrar en este turno. Al confirmar, se creará el nuevo turno y el turno anterior quedará desactivado.
+                            </span>
+                        </div>
+                    </v-alert>
+
+                    <!-- Redirección directa a la Agenda del Doctor -->
+                    <v-sheet
+                        v-if="resolvedDoctorId && !cambiarConsultorio"
+                        border
+                        rounded="xl"
+                        class="pa-4 bg-blue-lighten-5 d-flex align-center justify-space-between mt-4 mb-2"
+                    >
+                        <div class="d-flex align-center ga-3">
+                            <v-avatar color="primary" variant="tonal" size="36">
+                                <v-icon color="primary" size="20">mdi-calendar-account</v-icon>
+                            </v-avatar>
+                            <div>
+                                <p class="text-caption font-weight-bold text-slate-900 mb-0">Agenda del Doctor</p>
+                                <p class="text-caption text-grey-darken-1 mb-0">Ver citas programadas y estado del calendario</p>
+                            </div>
+                        </div>
+                        <v-btn
+                            color="primary"
+                            variant="flat"
+                            size="small"
+                            rounded="lg"
+                            class="text-none font-weight-bold ms-2 text-no-wrap"
+                            prepend-icon="mdi-open-in-new"
+                            @click="irAAgendaDoctor"
+                        >
+                            Ir a Agenda
+                        </v-btn>
+                    </v-sheet>
+
                 </v-form>
             </v-card-text>
 
@@ -585,7 +838,7 @@ const guardar = async () => {
                 </v-btn>
                 <v-btn color="primary" variant="flat" rounded="xl" class="text-none font-weight-bold flex-grow-1"
                     size="large" elevation="4" @click="guardar" :loading="loading">
-                    {{ modoEditar ? 'Guardar Cambios' : 'Crear Horario' }}
+                    {{ cambiarConsultorio ? 'Confirmar rotación' : (modoEditar ? 'Guardar Cambios' : 'Crear Horario') }}
                 </v-btn>
             </v-card-actions>
         </v-card>

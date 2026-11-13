@@ -12,6 +12,7 @@ import { useTutorialStore } from '@/stores/tutorial'
 import AgendaMes from '@/components/doctor/AgendaMes.vue'
 import CalendarioAgendaDoctor from '@/components/doctor/CalendarioAgendaDoctor.vue'
 import PersonaAvatar from '@/components/common/PersonaAvatar.vue'
+import ModalEditarTurno from '@/components/doctores/ModalEditarTurno.vue'
 
 const authStore = useAuthStore()
 const reservasStore = useReservasStore()
@@ -91,6 +92,15 @@ const searchPacienteQuery = ref('')
 const pacienteSeleccionadoParaAgendar = ref(null)
 const agendarPacienteInitial = ref(null)
 const pendingSlotAgendar = ref(null)
+
+// Cambiar consultorio (modal visual)
+const showModalCambiarConsultorio = ref(false)
+const turnoSeleccionadoParaCambio = ref(null)
+
+const abrirCambiarConsultorio = (asig) => {
+  turnoSeleccionadoParaCambio.value = asig
+  showModalCambiarConsultorio.value = true
+}
 
 watch(
   vistaActual,
@@ -295,15 +305,35 @@ watch(doctorStaffId, (id) => {
   fetchData()
 })
 
+watch(
+  () => route.query.idDoctor,
+  (newId) => {
+    if (!esVistaStaff.value || !newId) return
+    const idNum = Number(newId)
+    if (idNum && doctoresStore.doctores.some((d) => Number(d.id) === idNum)) {
+      doctorStaffId.value = idNum
+    }
+  },
+)
+
 onMounted(async () => {
   if (esVistaStaff.value) {
     await Promise.all([
       doctoresStore.fetchDoctores(),
       asignacionStore.fetchAsignaciones(),
     ])
+    const queryDoctorId = Number(route.query.idDoctor || route.query.doctor)
     const saved = Number(sessionStorage.getItem(AGENDA_DOCTOR_KEY))
-    if (saved && doctoresStore.doctores.some((d) => Number(d.id) === saved)) {
-      doctorStaffId.value = saved
+    const targetId =
+      queryDoctorId && doctoresStore.doctores.some((d) => Number(d.id) === queryDoctorId)
+        ? queryDoctorId
+        : saved && doctoresStore.doctores.some((d) => Number(d.id) === saved)
+          ? saved
+          : null
+
+    if (targetId) {
+      doctorStaffId.value = targetId
+      sessionStorage.setItem(AGENDA_DOCTOR_KEY, String(targetId))
     } else {
       loading.value = false
     }
@@ -451,20 +481,36 @@ const onFechaActualizada = (fecha) => {
             sm="6"
             md="4"
           >
-            <v-card border flat rounded="xl" class="pa-4 h-100">
-              <div class="text-body-2 font-weight-bold text-primary">{{ asig.turno || 'Turno' }}</div>
-              <div class="text-caption text-medium-emphasis mt-1">
-                {{ asig.diasSemana || 'Todos los días' }}
+            <v-card border flat rounded="xl" class="pa-4 h-100 d-flex flex-column justify-space-between">
+              <div>
+                <div class="text-body-2 font-weight-bold text-primary">{{ asig.turno || 'Turno' }}</div>
+                <div class="text-caption text-medium-emphasis mt-1">
+                  {{ asig.diasSemana || 'Todos los días' }}
+                </div>
+                <div class="text-body-2 font-weight-medium mt-2">
+                  {{ formatHora(asig.horaInicio) }} – {{ formatHora(asig.horaFin) }}
+                </div>
+                <div class="text-caption text-medium-emphasis mt-1">
+                  {{ asig.consultorio?.posta?.nombre || doctorProfile.posta || 'Posta' }}
+                  <span v-if="asig.consultorio?.numeroConsultorio">
+                    · Consultorio {{ asig.consultorio.numeroConsultorio }}
+                  </span>
+                  <span v-if="asig.duracionCita"> · {{ asig.duracionCita }} min</span>
+                </div>
               </div>
-              <div class="text-body-2 font-weight-medium mt-2">
-                {{ formatHora(asig.horaInicio) }} – {{ formatHora(asig.horaFin) }}
-              </div>
-              <div class="text-caption text-medium-emphasis mt-1">
-                {{ asig.consultorio?.posta?.nombre || doctorProfile.posta || 'Posta' }}
-                <span v-if="asig.consultorio?.numeroConsultorio">
-                  · Consultorio {{ asig.consultorio.numeroConsultorio }}
-                </span>
-                <span v-if="asig.duracionCita"> · {{ asig.duracionCita }} min</span>
+
+              <div class="mt-3 pt-2 border-t d-flex justify-end">
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  rounded="lg"
+                  class="text-none font-weight-bold"
+                  prepend-icon="mdi-swap-horizontal"
+                  @click="abrirCambiarConsultorio(asig)"
+                >
+                  Cambiar consultorio
+                </v-btn>
               </div>
             </v-card>
           </v-col>
@@ -581,6 +627,15 @@ const onFechaActualizada = (fecha) => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <!-- Modal Cambiar Consultorio -->
+    <ModalEditarTurno
+      v-model="showModalCambiarConsultorio"
+      :turno="turnoSeleccionadoParaCambio"
+      :id-doctor="doctorProfile?.id"
+      :cambiar-consultorio="true"
+      :reservas="doctorReservas"
+    />
   </v-container>
 </template>
 

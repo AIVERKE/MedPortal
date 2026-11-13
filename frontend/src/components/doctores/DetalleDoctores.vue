@@ -14,7 +14,7 @@
             <div class="space-y-8">
                 <!-- Doctor Summary -->
                 <section>
-                    <v-sheet color="blue-lighten-5" rounded="xl" class="pa-4 d-flex align-center ga-4 mb-4">
+                    <v-sheet color="blue-lighten-5" rounded="xl" class="pa-4 d-flex align-center ga-4 mb-3">
                         <PersonaAvatar :foto="avatarFoto" :nombres="avatarNombres"
                             :primer-apellido="avatarPrimerApellido" :size="64" rounded="lg" />
                         <div>
@@ -28,6 +28,19 @@
                             </div>
                         </div>
                     </v-sheet>
+
+                    <v-btn
+                        v-if="doctor?.id"
+                        block
+                        color="primary"
+                        variant="tonal"
+                        rounded="xl"
+                        prepend-icon="mdi-calendar-account"
+                        class="text-none font-weight-bold mb-4"
+                        @click="irAAgendaDoctor"
+                    >
+                        Ver Agenda de Citas del Médico
+                    </v-btn>
 
                     <v-row dense>
                         <v-col cols="12">
@@ -48,6 +61,17 @@
                         <span class="text-overline font-weight-black text-grey-darken-1">Horarios ({{
                             misAsignaciones.length }})</span>
                         <v-spacer />
+                        <v-btn
+                            v-if="doctor?.id"
+                            size="small"
+                            variant="text"
+                            color="primary"
+                            class="text-none font-weight-bold me-1"
+                            prepend-icon="mdi-calendar-month-outline"
+                            @click="irAAgendaDoctor"
+                        >
+                            Ver Agenda
+                        </v-btn>
                         <v-btn icon="mdi-plus" size="x-small" color="primary" variant="tonal" @click="abrirCrear" />
                     </div>
 
@@ -238,6 +262,7 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio';
 import { useDoctoresStore } from '@/stores/doctores';
 import { usePersonasStore } from '@/stores/personas';
@@ -248,6 +273,7 @@ import ModalConfirmación from '@/components/common/ModalConfirmación.vue';
 import ModalMensaje from '@/components/common/ModalMensaje.vue';
 import PersonaAvatar from '@/components/common/PersonaAvatar.vue';
 
+const router = useRouter();
 const asignacionStore = useAsignacionDoctoresStore();
 const doctoresStore = useDoctoresStore();
 const personasStore = usePersonasStore();
@@ -260,6 +286,16 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close', 'confirm']);
+
+const irAAgendaDoctor = () => {
+    const docId = props.doctor?.id;
+    if (docId) {
+        sessionStorage.setItem('agenda-staff-doctor-id', String(docId));
+        router.push({ path: '/doctor/agenda', query: { idDoctor: docId } });
+    } else {
+        router.push('/doctor/agenda');
+    }
+};
 
 const selectedAsignacionId = ref(null);
 const modalAbierto = ref(false);
