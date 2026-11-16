@@ -194,6 +194,48 @@ export class MailService {
     });
   }
 
+  async sendAppointmentLocationChanged(
+    to: string,
+    ctx: AppointmentMailContext & { nuevoConsultorio?: string },
+  ): Promise<boolean> {
+    const consultorioInfo = ctx.nuevoConsultorio
+      ? `<p><strong>Nuevo consultorio:</strong> ${this.esc(ctx.nuevoConsultorio)}</p>`
+      : '';
+    return this.sendMail({
+      to,
+      subject: `Actualización de cita: cambio de consultorio — ${ctx.fecha} ${ctx.hora}`,
+      html: this.wrapHtml(
+        'Cambio de consultorio médico',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Le informamos que por cuestiones administrativas se ha modificado el lugar de atención de su cita con el Dr. <strong>${this.esc(ctx.doctorNombre)}</strong>.</p>
+        <p><strong>Su cita se mantiene confirmada para el mismo día y hora:</strong></p>
+        ${this.appointmentDetails(ctx)}
+        ${consultorioInfo}
+        <p style="color:#555;font-size:13px;">Le recomendamos presentarse con unos minutos de anticipación en el nuevo consultorio indicado.</p>`,
+      ),
+      text: `Actualización de cita: Por cuestiones administrativas se cambió el lugar de su cita con Dr. ${ctx.doctorNombre} a ${ctx.posta}${ctx.nuevoConsultorio ? `, ${ctx.nuevoConsultorio}` : ''}. Su cita se mantiene para el ${ctx.fecha} a las ${ctx.hora}.`,
+    });
+  }
+
+  async sendAppointmentShiftChangedPending(
+    to: string,
+    ctx: AppointmentMailContext,
+  ): Promise<boolean> {
+    return this.sendMail({
+      to,
+      subject: `Aviso importante: cambio de turno del médico — ${ctx.fecha} ${ctx.hora}`,
+      html: this.wrapHtml(
+        'Aviso de cambio de turno',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Le comunicamos que el Dr. <strong>${this.esc(ctx.doctorNombre)}</strong> ha cambiado su turno de atención.</p>
+        <p>Su cita originalmente programada para el <strong>${this.esc(ctx.fecha)}</strong> a las <strong>${this.esc(ctx.hora)}</strong> será <strong>reagendada lo más antes posible</strong> por nuestro personal administrativo.</p>
+        <p>Si lo prefiere, puede ingresar a la plataforma <strong>MedPortal</strong> para cancelarla y agendar una nueva cita en otro horario disponible de su preferencia.</p>
+        ${this.appointmentDetails(ctx)}`,
+      ),
+      text: `Aviso: El Dr. ${ctx.doctorNombre} ha cambiado de turno. Su cita del ${ctx.fecha} a las ${ctx.hora} será reagendada lo más antes posible. Si lo prefiere, puede cancelarla desde MedPortal y agendar en otro horario.`,
+    });
+  }
+
   async sendPasswordReset(to: string, resetUrl: string): Promise<boolean> {
     return this.sendMail({
       to,

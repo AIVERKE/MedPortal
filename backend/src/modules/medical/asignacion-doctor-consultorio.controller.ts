@@ -20,6 +20,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { AsignacionDoctorConsultorioService } from './asignacion-doctor-consultorio.service';
 import { CreateAsignacionDoctorConsultorioDto } from './dto/create-asignacion-doctor-consultorio.dto';
 import { PrevisualizarImpactoTurnoDto } from './dto/previsualizar-impacto-turno.dto';
+import { RotarConsultorioDto } from './dto/rotar-consultorio.dto';
 
 @ApiTags('Asignación Doctores Consultorio')
 @ApiBearerAuth()
@@ -60,6 +61,23 @@ export class AsignacionDoctorConsultorioController {
     @Body() dto: PrevisualizarImpactoTurnoDto,
   ) {
     return this.asignacionService.previsualizarImpacto(id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Rotar doctor a nuevo consultorio médico: crea nuevo turno, desactiva anterior y migra/notifica citas',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Rotación realizada exitosamente.',
+  })
+  @Post(':id/rotar-consultorio')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  rotarConsultorio(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RotarConsultorioDto,
+  ) {
+    return this.asignacionService.rotarConsultorio(id, dto);
   }
 
   @ApiOperation({ summary: 'Obtener asignación por ID' })

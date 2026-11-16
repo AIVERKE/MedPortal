@@ -96,11 +96,20 @@ const pendingSlotAgendar = ref(null)
 // Cambiar consultorio (modal visual)
 const showModalCambiarConsultorio = ref(false)
 const turnoSeleccionadoParaCambio = ref(null)
+const showModalHistorialTurnos = ref(false)
 
 const abrirCambiarConsultorio = (asig) => {
   turnoSeleccionadoParaCambio.value = asig
   showModalCambiarConsultorio.value = true
 }
+
+const doctorTurnosHistorial = computed(() => {
+  const docId = doctorProfile.value?.id
+  if (!docId) return []
+  return asignacionStore.asignaciones
+    .filter((a) => Number(a.idDoctor) === Number(docId) && a.activo === false)
+    .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0))
+})
 
 watch(
   vistaActual,
@@ -382,6 +391,52 @@ const onFechaActualizada = (fecha) => {
     fechaSeleccionada.value = fecha
   }
 }
+
+const onTurnoRotado = async () => {
+  await asignacionStore.fetchAsignaciones()
+  await fetchData()
+}
+
+const obtenerConflictoTurno = (asig) => {
+  if (!asig || !asig.idConsultorio || asig.activo === false) return null
+  const horaIni = String(asig.horaInicio || '').slice(0, 5)
+  const horaFin = String(asig.horaFin || '').slice(0, 5)
+  const diasAsig = String(asig.diasSemana || '')
+    .split(',')
+    .map((d) => d.trim().toUpperCase())
+    .filter(Boolean)
+
+  const conflicto = asignacionStore.asignaciones.find((other) => {
+    if (!other || other.activo === false || other.id === asig.id) return false
+    if (Number(other.idConsultorio) !== Number(asig.idConsultorio)) return false
+    if (Number(other.idDoctor) === Number(asig.idDoctor)) return false
+
+    const diasOther = String(other.diasSemana || '')
+      .split(',')
+      .map((d) => d.trim().toUpperCase())
+      .filter(Boolean)
+    const hayDias = diasAsig.some((d) => diasOther.includes(d))
+    if (!hayDias && diasAsig.length > 0 && diasOther.length > 0) return false
+
+    const otherIni = String(other.horaInicio || '').slice(0, 5)
+    const otherFin = String(other.horaFin || '').slice(0, 5)
+    if (horaIni && horaFin && otherIni && otherFin) {
+      if (horaIni >= otherFin || horaFin <= otherIni) return false
+    }
+
+    return true
+  })
+
+  if (!conflicto) return null
+  const nombreDoc = conflicto.doctor?.persona
+    ? `${conflicto.doctor.persona.nombres || ''} ${conflicto.doctor.persona.primerApellido || ''}`.trim()
+    : conflicto.doctor?.nombre || `Doctor #${conflicto.idDoctor}`
+
+  return {
+    doctorNombre: nombreDoc,
+    horario: `${String(conflicto.horaInicio || '').slice(0, 5)} - ${String(conflicto.horaFin || '').slice(0, 5)}`,
+  }
+}
 </script>
 
 <template>
@@ -467,11 +522,24 @@ const onFechaActualizada = (fecha) => {
 
     <div v-if="!loading && doctorProfile">
       <div v-if="esVistaStaff" class="mb-4">
-        <div class="d-flex align-center ga-2 mb-3">
-          <v-icon color="primary">mdi-calendar-clock</v-icon>
-          <span class="text-overline font-weight-black text-medium-emphasis">
-            Horarios de {{ doctorProfile.nombre }}
-          </span>
+        <div class="d-flex align-center flex-wrap ga-3 mb-3">
+          <div class="d-flex align-center ga-2">
+            <v-icon color="primary">mdi-calendar-clock</v-icon>
+            <span class="text-overline font-weight-black text-medium-emphasis">
+              Horarios de {{ doctorProfile.nombre }}
+            </span>
+          </div>
+
+          <v-btn
+            variant="text"
+            density="compact"
+            color="primary"
+            class="text-none font-weight-bold px-2 text-caption"
+            prepend-icon="mdi-history"
+            @click="showModalHistorialTurnos = true"
+          >
+            Ver historial de turnos ({{ doctorTurnosHistorial.length }})
+          </v-btn>
         </div>
         <v-row v-if="doctorProfile.asignaciones?.length" dense>
           <v-col
@@ -481,13 +549,39 @@ const onFechaActualizada = (fecha) => {
             sm="6"
             md="4"
           >
-            <v-card border flat rounded="xl" class="pa-4 h-100 d-flex flex-column justify-space-between">
+            <v-card
+              border
+              flat
+              rounded="xl"
+              class="pa-4 h-100 d-flex flex-column justify-space-between transition-swing"
+              :style="obtenerConflictoTurno(asig) ? 'background-color: #fffbeb !important; border: 2px solid #f59e0b !important;' : ''"
+            >
               <div>
-                <div class="text-body-2 font-weight-bold text-primary">{{ asig.turno || 'Turno' }}</div>
+                <div class="d-flex align-center justify-space-between mb-1">
+                  <div class="text-body-2 font-weight-bold" :class="obtenerConflictoTurno(asig) ? 'text-amber-900' : 'text-primary'">
+                    {{ asig.turno || 'Turno' }}
+                  </div>
+                  <v-chip
+                    v-if="obtenerConflictoTurno(asig)"
+                    size="x-small"
+                    color="warning"
+                    variant="flat"
+                    class="font-weight-black"
+                  >
+                    <v-icon start size="12">mdi-alert</v-icon>
+                    Choque de horario
+                  </v-chip>
+                </div>
+
+                <div v-if="obtenerConflictoTurno(asig)" class="text-caption font-weight-bold text-amber-900 bg-amber-lighten-4 pa-2 rounded-lg mb-2 d-flex align-center ga-2">
+                  <v-icon color="warning" size="18">mdi-alert</v-icon>
+                  <span>Consultorio ocupado por {{ obtenerConflictoTurno(asig).doctorNombre }} ({{ obtenerConflictoTurno(asig).horario }})</span>
+                </div>
+
                 <div class="text-caption text-medium-emphasis mt-1">
                   {{ asig.diasSemana || 'Todos los días' }}
                 </div>
-                <div class="text-body-2 font-weight-medium mt-2">
+                <div class="text-body-2 font-weight-medium mt-1">
                   {{ formatHora(asig.horaInicio) }} – {{ formatHora(asig.horaFin) }}
                 </div>
                 <div class="text-caption text-medium-emphasis mt-1">
@@ -496,6 +590,7 @@ const onFechaActualizada = (fecha) => {
                     · Consultorio {{ asig.consultorio.numeroConsultorio }}
                   </span>
                   <span v-if="asig.duracionCita"> · {{ asig.duracionCita }} min</span>
+                  <span v-if="asig.fechaInicio"> · Desde: {{ asig.fechaInicio }}</span>
                 </div>
               </div>
 
@@ -635,7 +730,95 @@ const onFechaActualizada = (fecha) => {
       :id-doctor="doctorProfile?.id"
       :cambiar-consultorio="true"
       :reservas="doctorReservas"
+      @saved="onTurnoRotado"
     />
+
+    <!-- Modal Historial de Turnos -->
+    <v-dialog v-model="showModalHistorialTurnos" max-width="650" scrollable class="rounded-xl">
+      <v-card class="rounded-xl overflow-hidden">
+        <v-card-title class="d-flex justify-space-between align-center px-6 py-4 border-b bg-grey-lighten-4">
+          <div class="d-flex align-center ga-2">
+            <v-icon color="primary">mdi-history</v-icon>
+            <div>
+              <div class="text-subtitle-1 font-weight-black text-primary">Historial de Turnos y Rotaciones</div>
+              <div class="text-caption text-medium-emphasis">
+                Doctor: {{ doctorProfile?.nombre || 'Seleccionado' }}
+              </div>
+            </div>
+          </div>
+          <v-btn icon="mdi-close" variant="text" size="small" @click="showModalHistorialTurnos = false" />
+        </v-card-title>
+
+        <v-card-text class="pa-6" style="max-height: 520px;">
+          <div v-if="doctorTurnosHistorial.length > 0" class="d-flex flex-column ga-3">
+            <v-card
+              v-for="h in doctorTurnosHistorial"
+              :key="h.id"
+              variant="outlined"
+              rounded="xl"
+              class="pa-4 bg-grey-lighten-5"
+            >
+              <div class="d-flex justify-space-between align-start mb-2">
+                <div>
+                  <span class="font-weight-black text-body-2 text-capitalize text-grey-darken-3">
+                    {{ h.turno || 'Turno' }}
+                  </span>
+                  <v-chip size="x-small" color="grey-darken-1" variant="flat" class="ms-2 font-weight-bold">
+                    Desactivado / Rotado
+                  </v-chip>
+                </div>
+                <div class="text-caption text-medium-emphasis font-weight-medium">
+                  ID #{{ h.id }}
+                </div>
+              </div>
+
+              <div class="text-caption text-grey-darken-2 mb-1">
+                <v-icon size="14" class="me-1">mdi-calendar-week</v-icon>
+                <strong>Días:</strong> {{ h.diasSemana || 'No especificado' }}
+              </div>
+
+              <div class="text-caption text-grey-darken-2 mb-1">
+                <v-icon size="14" class="me-1">mdi-clock-outline</v-icon>
+                <strong>Horario:</strong> {{ formatHora(h.horaInicio) }} – {{ formatHora(h.horaFin) }}
+                <span v-if="h.duracionCita"> ({{ h.duracionCita }} min por cita)</span>
+              </div>
+
+              <div class="text-caption text-grey-darken-2">
+                <v-icon size="14" class="me-1">mdi-map-marker-outline</v-icon>
+                <strong>Locación:</strong>
+                {{ h.consultorio?.posta?.nombre || 'Posta no especificada' }}
+                <span v-if="h.consultorio?.numeroConsultorio">
+                  · Consultorio {{ h.consultorio.numeroConsultorio }}
+                </span>
+                <span v-if="h.cuposDisponibles"> · {{ h.cuposDisponibles }} cupos</span>
+              </div>
+            </v-card>
+          </div>
+
+          <v-sheet v-else border rounded="xl" class="pa-8 text-center bg-grey-lighten-5">
+            <v-icon size="48" color="grey-lighten-1" class="mb-2">mdi-history</v-icon>
+            <p class="text-subtitle-2 font-weight-bold text-grey-darken-2 mb-1">
+              No hay turnos anteriores
+            </p>
+            <p class="text-caption text-medium-emphasis mb-0">
+              Este médico no cuenta con rotaciones previas o turnos desactivados en su historial.
+            </p>
+          </v-sheet>
+        </v-card-text>
+
+        <v-card-actions class="px-6 py-3 border-t bg-grey-lighten-4 justify-end">
+          <v-btn
+            variant="tonal"
+            color="primary"
+            rounded="lg"
+            class="text-none font-weight-bold px-4"
+            @click="showModalHistorialTurnos = false"
+          >
+            Cerrar
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-container>
 </template>
 

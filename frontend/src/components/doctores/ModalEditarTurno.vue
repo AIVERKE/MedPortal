@@ -111,16 +111,17 @@ const citasAMigrar = computed(() => {
 
     const hoy = new Date()
     const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`
+    const fechaCorte = (form.value.fechaInicio ? String(form.value.fechaInicio).slice(0, 10) : null) || hoyStr
     const ahoraMin = hoy.getHours() * 60 + hoy.getMinutes()
 
-    const ESTADOS_VALIDOS = ['PENDIENTE', 'PRESENTE', 'ATRASO', 'CONFIRMADA']
+    const ESTADOS_VALIDOS = ['PENDIENTE']
 
     return list.filter((r) => {
         const estado = (r.estado || 'PENDIENTE').toUpperCase()
         if (!ESTADOS_VALIDOS.includes(estado)) return false
 
         const fechaStr = r.fechaCita ? String(r.fechaCita).slice(0, 10) : null
-        if (!fechaStr || fechaStr < hoyStr) return false
+        if (!fechaStr || fechaStr < fechaCorte) return false
 
         if (fechaStr === hoyStr && r.horaFinCita) {
             const finCitaMin = timeToMinutes(r.horaFinCita)
@@ -158,6 +159,7 @@ const form = ref({
     idPosta: null,
     idConsultorio: null,
     idEspecialidad: null,
+    fechaInicio: '',
 })
 
 const diasSeleccionados = ref([])
@@ -193,15 +195,72 @@ const postasItems = computed(() =>
     }))
 )
 
+// ── Detección de conflicto de ocupación en consultorios ──
+const obtenerConflictoConsultorio = (idConsultorio) => {
+    const idC = Number(idConsultorio)
+    if (!idC) return null
+
+    const currentDocId = resolvedDoctorId.value ? Number(resolvedDoctorId.value) : null
+    const diasForm = (Array.isArray(diasSeleccionados.value) ? diasSeleccionados.value : [])
+        .map(d => String(d).toUpperCase().trim())
+    const horaIniForm = timeToMinutes(form.value.horaInicio)
+    const horaFinForm = timeToMinutes(form.value.horaFin)
+
+    const conflicto = asignacionStore.asignaciones.find(a => {
+        if (!a || a.activo === false) return false
+        if (Number(a.idConsultorio) !== idC) return false
+        if (props.turno?.id && Number(a.id) === Number(props.turno.id)) return false
+        if (currentDocId && Number(a.idDoctor) === currentDocId) return false
+
+        const diasAsig = String(a.diasSemana || '')
+            .split(',')
+            .map(d => d.trim().toUpperCase())
+            .filter(Boolean)
+        const haySolapamientoDias = diasForm.some(df => diasAsig.includes(df))
+        if (!haySolapamientoDias && diasForm.length > 0 && diasAsig.length > 0) return false
+
+        if (Number.isFinite(horaIniForm) && Number.isFinite(horaFinForm) && a.horaInicio && a.horaFin) {
+            const aIni = timeToMinutes(a.horaInicio)
+            const aFin = timeToMinutes(a.horaFin)
+            if (horaIniForm >= aFin || horaFinForm <= aIni) return false
+        }
+
+        return true
+    })
+
+    if (!conflicto) return null
+
+    const docNombre = conflicto.doctor?.persona
+        ? `${conflicto.doctor.persona.nombres || ''} ${conflicto.doctor.persona.primerApellido || ''}`.trim()
+        : (conflicto.doctor?.nombre || `Doctor #${conflicto.idDoctor}`)
+
+    return {
+        doctorNombre: docNombre,
+        turno: conflicto.turno || 'Turno',
+        horario: `${String(conflicto.horaInicio || '').slice(0, 5)} - ${String(conflicto.horaFin || '').slice(0, 5)}`,
+        dias: conflicto.diasSemana || '',
+    }
+}
+
 // Filtramos consultorios por la posta seleccionada
 const consultorioItems = computed(() => {
     if (!form.value.idPosta) return []
     return consultorioStore.consultorios
         .filter(c => Number(c.idPosta) === Number(form.value.idPosta))
-        .map(c => ({
-            title: `N°${c.numeroConsultorio} (Piso ${c.pisoUbicacion ?? '-'})`,
-            value: c.id,
-        }))
+        .map(c => {
+            const conflicto = obtenerConflictoConsultorio(c.id)
+            const baseTitle = `N°${c.numeroConsultorio} (Piso ${c.pisoUbicacion ?? '-'})`
+            return {
+                title: baseTitle,
+                baseTitle,
+                conflicto,
+                value: c.id,
+            }
+        })
+})
+
+const conflictoConsultorioSeleccionado = computed(() => {
+    return obtenerConflictoConsultorio(form.value.idConsultorio)
 })
 
 const especialidadItems = computed(() =>
@@ -322,6 +381,9 @@ watch(() => props.modelValue, async (open) => {
             consultorioStore.fetchConsultorios(),
             especialidadStore.fetchEspecialidades()
         ]
+        if (asignacionStore.asignaciones.length === 0) {
+            loads.push(asignacionStore.fetchAsignaciones())
+        }
         if (props.cambiarConsultorio && (!props.reservas || !props.reservas.length)) {
             loads.push(reservasStore.fetchReservas())
         }
@@ -329,6 +391,8 @@ watch(() => props.modelValue, async (open) => {
     } finally {
         loading.value = false
     }
+
+    const hoyIso = new Date().toISOString().split('T')[0]
 
     if (props.turno) {
         // ── EDITAR ────────────────────────────────────────────────────────
@@ -356,6 +420,7 @@ watch(() => props.modelValue, async (open) => {
             idPosta: idPostaFinal,
             idConsultorio: idConsultorioDetectado,
             idEspecialidad: t.idEspecialidad ?? t.especialidad?.idEspecialidadMedica ?? null,
+            fechaInicio: t.fechaInicio ? String(t.fechaInicio).slice(0, 10) : (props.cambiarConsultorio ? hoyIso : ''),
         }
         if (Array.isArray(t.diasSemana)) {
             diasSeleccionados.value = t.diasSemana
@@ -371,6 +436,7 @@ watch(() => props.modelValue, async (open) => {
             duracionCita: null, cuposDisponibles: null,
             horasLibresMensuales: null,
             idPosta: null, idConsultorio: null, idEspecialidad: null,
+            fechaInicio: hoyIso,
         }
 
         // Auto-seleccionar especialidad del doctor y sugerir duración promedio
@@ -408,6 +474,7 @@ const buildPayload = () => ({
         form.value.horasLibresMensuales === '' || form.value.horasLibresMensuales == null
             ? null
             : parseInt(form.value.horasLibresMensuales, 10),
+    fechaInicio: form.value.fechaInicio || null,
 })
 
 const ejecutarGuardado = async (payload) => {
@@ -525,16 +592,54 @@ const guardar = async () => {
             return
         }
 
-        const cantidad = cantidadCitasAMigrar.value
-        msgModal.value = {
-            show: true,
-            title: 'Rotación Confirmada',
-            message: `Se ha confirmado la rotación del turno. ${cantidad > 0 ? `Se migrarán ${cantidad} cita(s) a la nueva locación.` : 'No hay citas pendientes por migrar.'} El turno anterior ha sido desactivado y se generó la nueva asignación.`,
-            type: 'success',
-            onConfirm: () => {
-                msgModal.value.show = false
-                close()
-            },
+        loading.value = true
+        try {
+            const rotacionPayload = {
+                ...buildPayload(),
+                idConsultorio: Number(form.value.idConsultorio),
+            }
+            const res = await asignacionStore.rotarConsultorio(props.turno.id, rotacionPayload)
+            if (res.success) {
+                const info = res.data || {}
+                const mig = info.citasMigradas ?? 0
+                const fuera = info.citasFueraTurno ?? 0
+                let detalle = 'Se ha generado el nuevo turno en el consultorio seleccionado y se desactivó el anterior.'
+                if (mig > 0) {
+                    detalle += ` ${mig} cita(s) fueron migradas a la nueva locación con notificación por correo al paciente.`
+                }
+                if (fuera > 0) {
+                    detalle += ` ${fuera} cita(s) quedaron pendientes de reagendación al quedar fuera del horario y fueron notificadas por correo.`
+                }
+                msgModal.value = {
+                    show: true,
+                    title: '¡Rotación Exitosa!',
+                    message: detalle,
+                    type: 'success',
+                    onConfirm: () => {
+                        msgModal.value.show = false
+                        close()
+                        emit('saved')
+                    },
+                }
+            } else {
+                msgModal.value = {
+                    show: true,
+                    title: 'Error al Rotar Consultorio',
+                    message: res.error || 'No se pudo completar la rotación del consultorio.',
+                    type: 'error',
+                    onConfirm: () => { msgModal.value.show = false },
+                }
+            }
+        } catch (err) {
+            msgModal.value = {
+                show: true,
+                title: 'Error Inesperado',
+                message: err?.message || 'Error al procesar la rotación.',
+                type: 'error',
+                onConfirm: () => { msgModal.value.show = false },
+            }
+        } finally {
+            loading.value = false
         }
         return
     }
@@ -601,6 +706,20 @@ const guardar = async () => {
                     <v-text-field v-model="form.turno" label="Descripción del turno" variant="outlined" rounded="lg"
                         bg-color="grey-lighten-5" prepend-inner-icon="mdi-clock-time-four-outline" class="mb-4"
                         placeholder="Ej: Mañana, Tarde, Nocturno..." :rules="[v => !!v || 'El turno es requerido']" />
+
+                    <v-text-field
+                        v-model="form.fechaInicio"
+                        :label="cambiarConsultorio ? 'Fecha de inicio en nuevo consultorio' : 'Fecha de inicio del turno'"
+                        type="date"
+                        variant="outlined"
+                        rounded="lg"
+                        bg-color="grey-lighten-5"
+                        prepend-inner-icon="mdi-calendar-start"
+                        class="mb-4"
+                        :hint="cambiarConsultorio ? 'Solo se migrarán citas pendientes a partir de esta fecha.' : 'Fecha desde la cual entra en vigencia este turno.'"
+                        persistent-hint
+                        :rules="[v => !!v || 'La fecha de inicio es requerida']"
+                    />
 
                     <!-- SECCIÓN: DÍAS -->
                     <div class="section-title mb-4">
@@ -768,7 +887,47 @@ const guardar = async () => {
                             variant="outlined" rounded="lg" bg-color="white" prepend-inner-icon="mdi-door-open"
                             class="mb-4" :loading="consultorioStore.loading" :disabled="!form.idPosta"
                             :hint="!form.idPosta ? 'Primero selecciona una posta' : ''" persistent-hint
-                            :rules="[v => !!v || 'El consultorio es requerido']" />
+                            :rules="[v => !!v || 'El consultorio es requerido']">
+                            <template #item="{ props: itemProps, item }">
+                                <v-list-item v-bind="itemProps" :title="item.raw.baseTitle">
+                                    <template v-if="item.raw.conflicto" #prepend>
+                                        <v-icon color="warning" size="20">mdi-alert</v-icon>
+                                    </template>
+                                    <template v-if="item.raw.conflicto" #subtitle>
+                                        <span class="text-amber-800 font-weight-bold">
+                                            Ocupado por {{ item.raw.conflicto.doctorNombre }} ({{ item.raw.conflicto.horario }})
+                                        </span>
+                                    </template>
+                                </v-list-item>
+                            </template>
+                            <template #selection="{ item }">
+                                <div class="d-flex align-center ga-2">
+                                    <v-icon v-if="item.raw?.conflicto" color="warning" size="18">mdi-alert</v-icon>
+                                    <span>{{ item.raw?.baseTitle || item.title }}</span>
+                                </div>
+                            </template>
+                        </v-select>
+
+                        <!-- Alerta de conflicto si el consultorio ya está ocupado -->
+                        <v-alert
+                            v-if="conflictoConsultorioSeleccionado"
+                            type="warning"
+                            variant="tonal"
+                            rounded="xl"
+                            class="mb-4"
+                            border="start"
+                        >
+                            <template #prepend>
+                                <v-icon color="warning" size="24">mdi-alert</v-icon>
+                            </template>
+                            <div class="text-subtitle-2 font-weight-bold text-amber-900 mb-1">
+                                Consultorio actualmente ocupado
+                            </div>
+                            <div class="text-body-2 text-amber-800">
+                                Este consultorio ya está asignado al <strong>{{ conflictoConsultorioSeleccionado.doctorNombre }}</strong> ({{ conflictoConsultorioSeleccionado.dias }} de {{ conflictoConsultorioSeleccionado.horario }}).
+                                Puedes forzar la asignación si lo requieres, pero ten en cuenta que habrá un choque de horarios. La tarjeta de turno se teñirá de amarillo.
+                            </div>
+                        </v-alert>
                     </template>
 
                     <!-- Nota con la cantidad de citas que van a migrarse a la nueva locación -->
@@ -788,10 +947,10 @@ const guardar = async () => {
                         </div>
                         <div class="text-body-2 text-slate-700">
                             <span v-if="cantidadCitasAMigrar > 0">
-                                Se migrarán <strong>{{ cantidadCitasAMigrar }}</strong> cita(s) a la nueva locación. Al confirmar, se creará el nuevo turno con el consultorio seleccionado y el turno anterior quedará desactivado.
+                                Se migrarán <strong>{{ cantidadCitasAMigrar }}</strong> cita(s) pendientes a la nueva locación a partir del <strong>{{ form.fechaInicio || 'la fecha indicada' }}</strong>. Al confirmar, se creará el nuevo turno con el consultorio seleccionado y el turno anterior quedará desactivado.
                             </span>
                             <span v-else>
-                                Hay <strong>0</strong> citas pendientes que migrar en este turno. Al confirmar, se creará el nuevo turno y el turno anterior quedará desactivado.
+                                Hay <strong>0</strong> citas pendientes que migrar a partir del <strong>{{ form.fechaInicio || 'la fecha indicada' }}</strong>. Al confirmar, se creará el nuevo turno y el turno anterior quedará desactivado.
                             </span>
                         </div>
                     </v-alert>

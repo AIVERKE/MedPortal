@@ -27,6 +27,7 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
             duracionCita: a.duracionCita,
             cuposDisponibles: a.cuposDisponibles,
             horasLibresMensuales: a.horasLibresMensuales ?? null,
+            fechaInicio: a.fechaInicio || null,
             activo: a.activo,
 
             // Relaciones anidadas si existen
@@ -152,6 +153,30 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
         }
     }
 
+    const rotarConsultorio = async (id, payload) => {
+        loading.value = true
+        error.value = null
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/${id}/rotar-consultorio`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+                body: JSON.stringify(payload)
+            })
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al rotar consultorio')
+            }
+            const data = await res.json()
+            await fetchAsignaciones()
+            return { success: true, data }
+        } catch (err) {
+            error.value = err.message
+            return { success: false, error: err.message }
+        } finally {
+            loading.value = false
+        }
+    }
+
     const deleteAsignacion = async (id) => {
         loading.value = true
         error.value = null
@@ -206,6 +231,7 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
         fetchAsignacionesByEspecialidad,
         createAsignacion,
         updateAsignacion,
+        rotarConsultorio,
         previsualizarImpactoTurno,
         deleteAsignacion,
         reset

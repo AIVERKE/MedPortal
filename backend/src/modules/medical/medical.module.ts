@@ -9,9 +9,11 @@ import { FechaCierre } from './entities/fecha-cierre.entity';
 import { Derivacion } from './entities/derivacion.entity';
 import { Emergencia } from './entities/emergencia.entity';
 import { ReservaPaciente } from '../appointments/entities/reserva-paciente.entity';
+import { ReservaPacienteCancelada } from '../appointments/entities/reserva-paciente-canceladas.entity';
 import { DerivacionesService } from './derivaciones.service';
 import { DerivacionesController } from './derivaciones.controller';
 import { UsersModule } from '../users/users.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { AsignacionDoctorConsultorioService } from './asignacion-doctor-consultorio.service';
 import { AsignacionDoctorConsultorioController } from './asignacion-doctor-consultorio.controller';
 import { EmergenciasService } from './emergencias.service';
@@ -20,6 +22,7 @@ import { EmergenciasController } from './emergencias.controller';
 @Module({
   imports: [
     UsersModule,
+    NotificationsModule,
     TypeOrmModule.forFeature([
       Doctor,
       EspecialidadMedica,
@@ -30,6 +33,7 @@ import { EmergenciasController } from './emergencias.controller';
       Derivacion,
       Emergencia,
       ReservaPaciente,
+      ReservaPacienteCancelada,
     ]),
   ],
   controllers: [

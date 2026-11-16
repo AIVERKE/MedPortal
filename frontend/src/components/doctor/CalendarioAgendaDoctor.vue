@@ -419,6 +419,15 @@ const isHorarioDentroTurno = (dateObj) => {
   })
 }
 
+const esCitaFueraDeHorario = (reserva) => {
+  if (!reserva) return false
+  if (reserva.motivoReagendacion) return true
+  const fechaStr = normalizeDateStr(reserva.fechaCita)
+  if (!fechaStr || !reserva.horaInicioCita) return false
+  const d = new Date(`${fechaStr}T${normalizeTimeStr(reserva.horaInicioCita)}`)
+  return !isHorarioDentroTurno(d)
+}
+
 const turnosMobilePorDia = computed(() => {
   const byDay = {}
   for (let i = 0; i < 7; i += 1) {
@@ -465,12 +474,18 @@ const eventosReservas = computed(() =>
   reservasSemanaVisible.value.map((r) => {
     const estado = (r.estado || '').toUpperCase()
     const eventoRawId = r.rawId ?? r.idReservaPaciente ?? extractReservaRawId(r)
+    const fueraDeTurno = estado === 'PENDIENTE' && esCitaFueraDeHorario(r)
     let bgColor = '#e3f2fd'
     let borderColor = '#bbdefb'
     let textColor = '#1976d2'
     let className = 'event-mine'
 
-    if (estado === 'PRESENTE') {
+    if (fueraDeTurno) {
+      bgColor = '#fff3e0'
+      borderColor = '#ff9800'
+      textColor = '#e65100'
+      className = 'event-reagendar'
+    } else if (estado === 'PRESENTE') {
       bgColor = '#e8f5e9'
       borderColor = '#a5d6a7'
       textColor = '#2e7d32'
@@ -494,8 +509,9 @@ const eventosReservas = computed(() =>
 
     const pacienteNombre = r.paciente?.nombre || r.usuario?.persona?.nombres || 'Paciente'
     const { start, end } = buildEventTimes(r, intervalo.value)
-    const title =
-      estado === 'ATRASO' || estado === 'ABANDONO'
+    const title = fueraDeTurno
+      ? `[REAGENDAR] ${pacienteNombre}`
+      : estado === 'ATRASO' || estado === 'ABANDONO'
         ? `${pacienteNombre} · ATRASO`
         : estado === 'A-SIN-RESERVA'
           ? `${pacienteNombre} · Sin reserva`
@@ -513,7 +529,12 @@ const eventosReservas = computed(() =>
       borderColor: borderColor,
       textColor: textColor,
       classNames: [className],
-      extendedProps: { reserva: r, rawId: eventoRawId ?? null, tipo: 'reserva' },
+      extendedProps: {
+        reserva: r,
+        rawId: eventoRawId ?? null,
+        tipo: 'reserva',
+        esReagendar: fueraDeTurno,
+      },
     }
   }),
 )
@@ -1414,6 +1435,16 @@ const calendarOptions = {
     if (!el) return
     const tipo = info.event.extendedProps?.tipo
     const reserva = info.event.extendedProps?.reserva
+    if (info.event.extendedProps?.esReagendar) {
+      const titleEl = el.querySelector('.fc-event-title')
+      if (titleEl && !titleEl.querySelector('.chip-reagendar')) {
+        const chip = document.createElement('span')
+        chip.className = 'chip-reagendar'
+        chip.textContent = 'REAGENDAR'
+        chip.style.cssText = 'background:#e65100;color:#ffffff;border-radius:4px;padding:1px 5px;font-size:9px;font-weight:900;margin-right:4px;display:inline-block;letter-spacing:0.5px;'
+        titleEl.prepend(chip)
+      }
+    }
     if (tipo === 'reserva' && reserva && puedeGestionar(reserva)) {
       if (!document.querySelector('[data-tour="agenda-cita-event"]')) {
         el.setAttribute('data-tour', 'agenda-cita-event')
@@ -1823,13 +1854,26 @@ const handleMobileSlotClick = (_dia, horario) => {
         </div>
         <v-chip
           v-if="citaAccionContext?.reserva?.estado"
-          class="mb-4 text-uppercase font-weight-bold"
+          class="mb-3 text-uppercase font-weight-bold"
           size="small"
-          :color="(['ATRASO', 'ABANDONO'].includes((citaAccionContext.reserva.estado || '').toUpperCase()) ? 'error' : 'primary')"
+          :color="(['ATRASO', 'ABANDONO'].includes((citaAccionContext.reserva.estado || '').toUpperCase()) ? 'error' : (esCitaFueraDeHorario(citaAccionContext.reserva) ? 'warning' : 'primary'))"
           variant="tonal"
         >
-          {{ citaAccionContext.reserva.estado }}
+          {{ esCitaFueraDeHorario(citaAccionContext.reserva) ? 'REAGENDAR / FUERA DE HORARIO' : citaAccionContext.reserva.estado }}
         </v-chip>
+
+        <v-alert
+          v-if="citaAccionContext?.reserva && esCitaFueraDeHorario(citaAccionContext.reserva)"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          rounded="lg"
+          class="mb-3 text-caption"
+          border="start"
+        >
+          <strong>Cita fuera de horario / Pendiente de reagendar:</strong>
+          {{ citaAccionContext.reserva.motivoReagendacion || 'Esta cita se encuentra fuera del turno de atención activo del médico. Utiliza la opción Reagendar para moverla a un horario disponible.' }}
+        </v-alert>
         <v-list density="comfortable" class="py-0">
           <v-list-item
             v-if="puedeGestionar(citaAccionContext?.reserva)"
@@ -2150,6 +2194,14 @@ const handleMobileSlotClick = (_dia, horario) => {
 
 :deep(.fc-event) {
   cursor: pointer;
+}
+
+:deep(.event-reagendar) {
+  background-color: #fff3e0 !important;
+  border-color: #ff9800 !important;
+  color: #b78103 !important;
+  border-left: 5px solid #e65100 !important;
+  font-weight: 700;
 }
 
 :deep(.event-atraso) {

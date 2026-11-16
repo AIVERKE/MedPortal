@@ -1,13 +1,24 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThanOrEqual, Repository } from 'typeorm';
+import { DataSource, In, MoreThanOrEqual, Repository } from 'typeorm';
 import { AsignacionDoctorConsultorio } from './entities/asignacion-doctor-consultorio.entity';
 import { CreateAsignacionDoctorConsultorioDto } from './dto/create-asignacion-doctor-consultorio.dto';
+import { RotarConsultorioDto } from './dto/rotar-consultorio.dto';
 import { Doctor } from './entities/doctor.entity';
 import { ConsultorioEspecialidad } from './entities/consultorio-especialidad.entity';
 import { EspecialidadMedica } from './entities/especialidad-medica.entity';
 import { ReservaPaciente } from '../appointments/entities/reserva-paciente.entity';
+import { ReservaPacienteCancelada } from '../appointments/entities/reserva-paciente-canceladas.entity';
 import { sanitizeAsignacionDoctorPublico } from '../../doctores/doctor-public.util';
+import { NotificationsService } from '../notifications/notifications.service';
+import { MailService } from '../mail/mail.service';
+import { NotificationType } from '../notifications/enums/notification-type.enum';
+import {
+  formatDisplayDate,
+  formatTimeShort,
+  getPersonaFullName,
+  normalizeDateStr,
+} from '../notifications/utils/notification-date.util';
 
 const ESTADOS_OCUPAN_AGENDA = ['PENDIENTE', 'PRESENTE', 'ATRASO'] as const;
 
@@ -24,6 +35,11 @@ export class AsignacionDoctorConsultorioService {
     private readonly especialidadRepository: Repository<EspecialidadMedica>,
     @InjectRepository(ReservaPaciente)
     private readonly reservaPacienteRepository: Repository<ReservaPaciente>,
+    @InjectRepository(ReservaPacienteCancelada)
+    private readonly reservaCanceladaRepository: Repository<ReservaPacienteCancelada>,
+    private readonly dataSource: DataSource,
+    private readonly notificationsService: NotificationsService,
+    private readonly mailService: MailService,
   ) {}
 
   async create(
@@ -58,6 +74,7 @@ export class AsignacionDoctorConsultorioService {
       doctor,
       consultorio,
       especialidad,
+      fechaInicio: createDto.fechaInicio || null,
       activo: true,
     });
 
@@ -233,6 +250,316 @@ export class AsignacionDoctorConsultorioService {
           : null,
       ids: afectadas.map((r) => r.idReservaPaciente),
     };
+  }
+
+  /**
+   * Rotación de consultorio:
+   * 1. Desactiva el turno anterior.
+   * 2. Crea un nuevo turno con los datos actualizados y el nuevo consultorio.
+   * 3. Cancela las citas pendientes del turno anterior y crea nuevas con el nuevo consultorio (mismo día y hora).
+   * 4. Para citas que queden fuera del horario, las marca pendientes de reagendación.
+   * 5. Envía correos informativos a los pacientes.
+   */
+  async rotarConsultorio(id: number, dto: RotarConsultorioDto) {
+    const asignacionAnterior = await this.asignacionRepository.findOne({
+      where: { idAsignacionDoctoresConsultorio: id },
+      relations: [
+        'doctor',
+        'doctor.persona',
+        'consultorio',
+        'consultorio.posta',
+        'especialidad',
+      ],
+    });
+    if (!asignacionAnterior) {
+      throw new NotFoundException(`Asignación con ID ${id} no encontrada`);
+    }
+
+    const nuevoConsultorio = await this.consultorioRepository.findOne({
+      where: { idConsultorio: dto.idConsultorio },
+      relations: ['posta', 'especialidad'],
+    });
+    if (!nuevoConsultorio) {
+      throw new NotFoundException(
+        `Consultorio con ID ${dto.idConsultorio} no encontrado`,
+      );
+    }
+
+    const horaInicioNueva = this.normalizeHora(
+      dto.horaInicio ?? asignacionAnterior.horaInicio,
+    );
+    const horaFinNueva = this.normalizeHora(
+      dto.horaFin ?? asignacionAnterior.horaFin,
+    );
+    const diasSemanaNuevos = dto.diasSemana ?? asignacionAnterior.diasSemana;
+    const turnoNombre = dto.turno ?? asignacionAnterior.turno;
+    const duracionCita = dto.duracionCita ?? asignacionAnterior.duracionCita;
+    const cuposDisponibles =
+      dto.cuposDisponibles ?? asignacionAnterior.cuposDisponibles;
+    const horasLibresMensuales =
+      dto.horasLibresMensuales !== undefined
+        ? dto.horasLibresMensuales
+        : asignacionAnterior.horasLibresMensuales;
+
+    const diasAnteriores = this.extraerDias(asignacionAnterior.diasSemana);
+    const diasNuevos = this.extraerDias(diasSemanaNuevos);
+    const turnoInicioAnterior = this.toMinutes(
+      this.normalizeHora(asignacionAnterior.horaInicio),
+    );
+    const turnoFinAnterior = this.toMinutes(
+      this.normalizeHora(asignacionAnterior.horaFin),
+    );
+    const turnoInicioNuevo = this.toMinutes(horaInicioNueva);
+    const turnoFinNuevo = this.toMinutes(horaFinNueva);
+
+    const hoy = new Date();
+    const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    const fechaInicioStr = dto.fechaInicio
+      ? dto.fechaInicio.slice(0, 10)
+      : hoyStr;
+    const ahoraMin = hoy.getHours() * 60 + hoy.getMinutes();
+
+    // 1. Buscar todas las citas pendientes del doctor a partir de fechaInicio
+    const reservasDoctor = await this.reservaPacienteRepository.find({
+      where: {
+        doctor: { idDoctor: asignacionAnterior.doctor.idDoctor },
+        estado: 'PENDIENTE',
+        fechaCita: MoreThanOrEqual(fechaInicioStr as any),
+      },
+      relations: [
+        'usuario',
+        'usuario.persona',
+        'especialidad',
+        'posta',
+        'doctor',
+        'doctor.persona',
+      ],
+      order: { fechaCita: 'ASC', horaInicioCita: 'ASC' },
+    });
+
+    // 2. Filtrar las citas que pertenecían a este turno anterior
+    const citasDelTurno = reservasDoctor.filter((r) => {
+      if (!r.fechaCita || !r.horaInicioCita || !r.horaFinCita) return false;
+      const fechaStr = normalizeDateStr(r.fechaCita);
+
+      // Si es hoy, solo si no ha finalizado
+      if (fechaStr === hoyStr) {
+        const iniHoy = this.toMinutes(this.normalizeHora(r.horaInicioCita));
+        if (iniHoy <= ahoraMin) return false;
+      }
+
+      const dia = this.diaSemanaDeFecha(fechaStr);
+      const ini = this.toMinutes(this.normalizeHora(r.horaInicioCita));
+      const fin = this.toMinutes(this.normalizeHora(r.horaFinCita));
+
+      const diaEnTurnoAnterior =
+        !diasAnteriores.length || diasAnteriores.includes(dia);
+      const horaEnTurnoAnterior =
+        ini >= turnoInicioAnterior && fin <= turnoFinAnterior;
+
+      return diaEnTurnoAnterior && horaEnTurnoAnterior;
+    });
+
+    const citasAMigrar: ReservaPaciente[] = [];
+    const citasFueraTurno: ReservaPaciente[] = [];
+
+    for (const r of citasDelTurno) {
+      const fechaStr = normalizeDateStr(r.fechaCita);
+      const dia = this.diaSemanaDeFecha(fechaStr);
+      const ini = this.toMinutes(this.normalizeHora(r.horaInicioCita));
+      const fin = this.toMinutes(this.normalizeHora(r.horaFinCita));
+
+      const diaEnTurnoNuevo = !diasNuevos.length || diasNuevos.includes(dia);
+      const horaEnTurnoNuevo = ini >= turnoInicioNuevo && fin <= turnoFinNuevo;
+
+      if (diaEnTurnoNuevo && horaEnTurnoNuevo) {
+        citasAMigrar.push(r);
+      } else {
+        citasFueraTurno.push(r);
+      }
+    }
+
+    // 3. Ejecutar cambios en BD mediante transacción
+    let nuevaAsignacionGuardada: AsignacionDoctorConsultorio;
+
+    await this.dataSource.transaction(async (manager) => {
+      // a) Desactivar turno anterior
+      asignacionAnterior.activo = false;
+      await manager.save(AsignacionDoctorConsultorio, asignacionAnterior);
+
+      // b) Crear nuevo turno con los datos actualizados
+      const nuevaAsig = manager.create(AsignacionDoctorConsultorio, {
+        doctor: asignacionAnterior.doctor,
+        consultorio: nuevoConsultorio,
+        especialidad: asignacionAnterior.especialidad,
+        turno: turnoNombre,
+        diasSemana: diasSemanaNuevos,
+        horaInicio: horaInicioNueva,
+        horaFin: horaFinNueva,
+        duracionCita,
+        cuposDisponibles,
+        horasLibresMensuales,
+        fechaInicio: fechaInicioStr,
+        activo: true,
+      });
+      nuevaAsignacionGuardada = await manager.save(
+        AsignacionDoctorConsultorio,
+        nuevaAsig,
+      );
+
+      // c) Procesar citas que entran en el nuevo turno:
+      // Cancelar la cita anterior y crear otra nueva asignándole el nuevo consultorio (y posta)
+      for (const r of citasAMigrar) {
+        const cancelada = manager.create(ReservaPacienteCancelada, {
+          usuario: r.usuario,
+          especialidad: r.especialidad,
+          posta: r.posta,
+          doctor: r.doctor,
+          fechaCita: r.fechaCita,
+          horaInicioCita: r.horaInicioCita,
+          horaFinCita: r.horaFinCita,
+          fechaSolicitud: r.fechaSolicitud,
+          fechaCancelacionCita: new Date(),
+          motivoCancelacion:
+            'Cita reasignada automáticamente por rotación de consultorio médico (cuestiones administrativas).',
+          observaciones: r.observaciones,
+          estado: 'CANCELADA',
+        });
+        await manager.save(ReservaPacienteCancelada, cancelada);
+
+        // Desvincular referencias en notificaciones para evitar errores de FK
+        await this.notificationsService.detachReservaReferences(
+          r.idReservaPaciente,
+        );
+        // Eliminar registro anterior para no violar restricciones UNIQUE
+        await manager.delete(ReservaPaciente, {
+          idReservaPaciente: r.idReservaPaciente,
+        });
+
+        // Crear la nueva cita con la nueva posta/consultorio
+        const nuevaReserva = manager.create(ReservaPaciente, {
+          usuario: r.usuario,
+          especialidad: r.especialidad,
+          posta: nuevoConsultorio.posta,
+          doctor: r.doctor,
+          fechaCita: r.fechaCita,
+          horaInicioCita: r.horaInicioCita,
+          horaFinCita: r.horaFinCita,
+          fechaSolicitud: r.fechaSolicitud,
+          observaciones: r.observaciones,
+          estado: 'PENDIENTE',
+        });
+        await manager.save(ReservaPaciente, nuevaReserva);
+      }
+
+      // d) Procesar citas que quedan fuera del nuevo turno
+      for (const r of citasFueraTurno) {
+        r.motivoReagendacion =
+          'El doctor ha cambiado de turno. Su cita será reagendada lo más antes posible, o puede cancelarla y agendar en otro horario.';
+        await manager.save(ReservaPaciente, r);
+      }
+    });
+
+    // 4. Enviar correos y notificaciones en background después del commit
+    void this.enviarNotificacionesRotacion(
+      citasAMigrar,
+      citasFueraTurno,
+      nuevoConsultorio,
+    );
+
+    return {
+      success: true,
+      mensaje: 'Rotación de consultorio realizada exitosamente.',
+      nuevaAsignacion: nuevaAsignacionGuardada!,
+      citasMigradas: citasAMigrar.length,
+      citasFueraTurno: citasFueraTurno.length,
+    };
+  }
+
+  private async enviarNotificacionesRotacion(
+    citasMigradas: ReservaPaciente[],
+    citasFueraTurno: ReservaPaciente[],
+    nuevoConsultorio: ConsultorioEspecialidad,
+  ): Promise<void> {
+    const nuevoConsultorioTexto = `N°${nuevoConsultorio.numeroConsultorio}${nuevoConsultorio.pisoUbicacion ? ` (Piso ${nuevoConsultorio.pisoUbicacion})` : ''}`;
+    const nuevaPostaNombre = nuevoConsultorio.posta?.nombre || 'Posta médica';
+
+    // 1. Citas que encajan en el nuevo turno
+    for (const r of citasMigradas) {
+      try {
+        const email = r.usuario?.persona?.email?.trim();
+        const pacienteNombre = getPersonaFullName(r.usuario?.persona);
+        const doctorNombre = getPersonaFullName(r.doctor?.persona);
+        const fecha = formatDisplayDate(r.fechaCita);
+        const hora = formatTimeShort(r.horaInicioCita);
+
+        if (r.usuario?.idUsuario) {
+          await this.notificationsService.createIfNotExists({
+            idUsuario: r.usuario.idUsuario,
+            tipo: NotificationType.CITA_REAGENDADA,
+            titulo: 'Cambio de consultorio de su cita',
+            mensaje: `Por motivos administrativos se modificó el lugar de su cita con el Dr. ${doctorNombre}. Su cita se mantiene para el ${fecha} a las ${hora} en ${nuevaPostaNombre}, Consultorio ${nuevoConsultorioTexto}.`,
+            metadata: {
+              doctorNombre,
+              fecha,
+              hora,
+              posta: nuevaPostaNombre,
+              consultorio: nuevoConsultorioTexto,
+            },
+            claveDedup: `ROT_LOC_${r.idReservaPaciente}_${Date.now()}_${Math.random()}`,
+          });
+        }
+
+        if (email) {
+          await this.mailService.sendAppointmentLocationChanged(email, {
+            pacienteNombre,
+            doctorNombre,
+            fecha,
+            hora,
+            posta: nuevaPostaNombre,
+            especialidad: r.especialidad?.nombre || 'Consulta médica',
+            nuevoConsultorio: nuevoConsultorioTexto,
+          });
+        }
+      } catch (err) {
+        // Ignorar fallo de envío individual
+      }
+    }
+
+    // 2. Citas que quedaron fuera del nuevo turno
+    for (const r of citasFueraTurno) {
+      try {
+        const email = r.usuario?.persona?.email?.trim();
+        const pacienteNombre = getPersonaFullName(r.usuario?.persona);
+        const doctorNombre = getPersonaFullName(r.doctor?.persona);
+        const fecha = formatDisplayDate(r.fechaCita);
+        const hora = formatTimeShort(r.horaInicioCita);
+
+        if (r.usuario?.idUsuario) {
+          await this.notificationsService.createIfNotExists({
+            idUsuario: r.usuario.idUsuario,
+            tipo: NotificationType.CITA_CANCELADA,
+            titulo: 'Aviso: cambio de turno del médico',
+            mensaje: `El Dr. ${doctorNombre} ha cambiado su turno de atención. Su cita del ${fecha} a las ${hora} será reagendada a la brevedad, o si lo prefiere puede cancelarla desde el sistema y agendar en otro horario.`,
+            metadata: { doctorNombre, fecha, hora },
+            claveDedup: `ROT_FUERA_${r.idReservaPaciente}_${Date.now()}_${Math.random()}`,
+          });
+        }
+
+        if (email) {
+          await this.mailService.sendAppointmentShiftChangedPending(email, {
+            pacienteNombre,
+            doctorNombre,
+            fecha,
+            hora,
+            posta: r.posta?.nombre || 'Posta médica',
+            especialidad: r.especialidad?.nombre || 'Consulta médica',
+          });
+        }
+      } catch (err) {
+        // Ignorar fallo de envío individual
+      }
+    }
   }
 
   private normalizeHora(value?: string | null): string {
