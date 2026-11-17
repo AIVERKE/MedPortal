@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, MoreThanOrEqual, Repository } from 'typeorm';
 import { AsignacionDoctorConsultorio } from './entities/asignacion-doctor-consultorio.entity';
@@ -15,6 +16,7 @@ import { MailService } from '../mail/mail.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import {
   formatDisplayDate,
+  formatLaPazDateKey,
   formatTimeShort,
   getPersonaFullName,
   normalizeDateStr,
@@ -24,6 +26,9 @@ const ESTADOS_OCUPAN_AGENDA = ['PENDIENTE', 'PRESENTE', 'ATRASO'] as const;
 
 @Injectable()
 export class AsignacionDoctorConsultorioService {
+  private readonly logger = new Logger(
+    AsignacionDoctorConsultorioService.name,
+  );
   constructor(
     @InjectRepository(AsignacionDoctorConsultorio)
     private readonly asignacionRepository: Repository<AsignacionDoctorConsultorio>,
@@ -604,5 +609,95 @@ export class AsignacionDoctorConsultorioService {
     ];
     const d = new Date(fechaCita + 'T00:00:00');
     return dias[d.getDay()];
+  }
+
+  /**
+   * Cron diario a las 07:00 AM (hora La Paz):
+   * Envía un correo recordatorio a pacientes con citas pendientes en turnos cuya fechaInicio es hoy,
+   * avisando que a partir de hoy las consultas con el doctor se trasladaron a la nueva ubicación.
+   */
+  @Cron('0 0 7 * * *', { timeZone: 'America/La_Paz' })
+  async enviarRecordatoriosInicioTurno(): Promise<void> {
+    const hoyStr = formatLaPazDateKey(new Date());
+    const asignacionesQueInicianHoy = await this.asignacionRepository.find({
+      where: { activo: true, fechaInicio: hoyStr },
+      relations: [
+        'doctor',
+        'doctor.persona',
+        'consultorio',
+        'consultorio.posta',
+        'especialidad',
+      ],
+    });
+
+    if (!asignacionesQueInicianHoy.length) return;
+
+    for (const asig of asignacionesQueInicianHoy) {
+      if (!asig.doctor?.idDoctor || !asig.horaInicio || !asig.horaFin) continue;
+
+      const diasTurno = this.extraerDias(asig.diasSemana);
+      const inicioMin = this.toMinutes(this.normalizeHora(asig.horaInicio));
+      const finMin = this.toMinutes(this.normalizeHora(asig.horaFin));
+
+      const reservasPendientes = await this.reservaPacienteRepository.find({
+        where: {
+          doctor: { idDoctor: asig.doctor.idDoctor },
+          estado: 'PENDIENTE',
+          fechaCita: MoreThanOrEqual(hoyStr as any),
+        },
+        relations: [
+          'usuario',
+          'usuario.persona',
+          'doctor',
+          'doctor.persona',
+          'especialidad',
+          'posta',
+        ],
+        order: { fechaCita: 'ASC', horaInicioCita: 'ASC' },
+      });
+
+      const nombreDoctor = getPersonaFullName(asig.doctor.persona) || 'Médico';
+      const nombrePosta = asig.consultorio?.posta?.nombre || 'Posta médica';
+      const numConsultorio = asig.consultorio?.numeroConsultorio
+        ? `Consultorio ${asig.consultorio.numeroConsultorio}`
+        : undefined;
+      const fechaInicioFmt = formatDisplayDate(hoyStr);
+
+      for (const r of reservasPendientes) {
+        const fechaStr = normalizeDateStr(r.fechaCita);
+        if (!fechaStr || !r.horaInicioCita || !r.horaFinCita) continue;
+
+        const dia = this.diaSemanaDeFecha(fechaStr);
+        const ini = this.toMinutes(this.normalizeHora(r.horaInicioCita));
+        const fin = this.toMinutes(this.normalizeHora(r.horaFinCita));
+
+        const enDias = !diasTurno.length || diasTurno.includes(dia);
+        const enHorario = ini >= inicioMin && fin <= finMin;
+        if (!enDias || !enHorario) continue;
+
+        const email = r.usuario?.persona?.email?.trim();
+        if (!email) continue;
+
+        try {
+          await this.mailService.sendAppointmentLocationStartReminder(email, {
+            pacienteNombre: getPersonaFullName(r.usuario?.persona) || 'Paciente',
+            doctorNombre: nombreDoctor,
+            especialidad:
+              asig.especialidad?.nombre ||
+              r.especialidad?.nombre ||
+              'Consulta médica',
+            posta: nombrePosta,
+            fecha: formatDisplayDate(r.fechaCita),
+            hora: `${formatTimeShort(r.horaInicioCita)} - ${formatTimeShort(r.horaFinCita)}`,
+            fechaInicio: fechaInicioFmt,
+            nuevoConsultorio: numConsultorio,
+          });
+        } catch (err) {
+          this.logger.warn(
+            `Error enviando recordatorio de inicio de turno (${asig.idAsignacionDoctoresConsultorio}) a ${email}: ${err}`,
+          );
+        }
+      }
+    }
   }
 }

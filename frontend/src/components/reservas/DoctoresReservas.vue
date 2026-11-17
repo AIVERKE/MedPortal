@@ -143,8 +143,9 @@ onMounted(async () => {
 })
 
 const filteredDoctores = computed(() => {
-    // Asegurar que solo mostramos asignaciones de la especialidad actual
+    // Asegurar que solo mostramos asignaciones activas de la especialidad actual
     let assignments = store.asignaciones.filter(a =>
+        a.activo !== false &&
         a.especialidad?.idEspecialidadMedica === props.especialidad?.id
     )
 
@@ -243,6 +244,7 @@ const buildDoctorWithAsignaciones = (doctor) => {
 
     const asignaciones = store.asignaciones.filter(
         (a) =>
+            a.activo !== false &&
             a.idDoctor === doctor.id &&
             a.especialidad?.idEspecialidadMedica === props.especialidad?.id
     )

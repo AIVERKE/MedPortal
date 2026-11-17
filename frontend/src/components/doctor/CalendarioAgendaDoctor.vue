@@ -1455,6 +1455,58 @@ const calendarOptions = {
   slotLabelInterval: durationFormatted.value,
   slotMinTime: slotMinTime.value,
   slotMaxTime: slotMaxTime.value,
+  slotLaneDidMount: (info) => {
+    const el = info.el
+    if (!el) return
+    const laneTime = el.getAttribute('data-time')
+    if (!laneTime) return
+
+    // Limpiar marcadores previos si se re-renderiza
+    el.querySelectorAll('.turno-boundary-badge').forEach((n) => n.remove())
+    el.style.position = 'relative'
+
+    const laneMin = toMinutes(laneTime)
+    const laneEndMin = laneMin + (intervalo.value || 30)
+    const maxTimeMin = toMinutes(slotMaxTime.value)
+
+    const inicios = asignacionesActivas.value.filter(
+      (a) => normalizeTimeStr(a.horaInicio) === laneTime,
+    )
+    const finesTop = asignacionesActivas.value.filter(
+      (a) => normalizeTimeStr(a.horaFin) === laneTime,
+    )
+    const finesBottom = asignacionesActivas.value.filter((a) => {
+      const finMin = toMinutes(normalizeTimeStr(a.horaFin))
+      return finMin === laneEndMin && finMin >= maxTimeMin
+    })
+
+    if (inicios.length > 0) {
+      el.style.borderTop = '2px dashed #1976d2'
+      const label = inicios.map((a) => `Inicio ${a.turno || 'Turno'} (${normalizeTimeStr(a.horaInicio).slice(0, 5)})`).join(' · ')
+      const badge = document.createElement('span')
+      badge.className = 'turno-boundary-badge turno-boundary-badge--start'
+      badge.textContent = label
+      el.appendChild(badge)
+    }
+
+    if (finesTop.length > 0) {
+      el.style.borderTop = '2px dashed #e65100'
+      const label = finesTop.map((a) => `Fin ${a.turno || 'Turno'} (${normalizeTimeStr(a.horaFin).slice(0, 5)})`).join(' · ')
+      const badge = document.createElement('span')
+      badge.className = 'turno-boundary-badge turno-boundary-badge--end'
+      badge.textContent = label
+      el.appendChild(badge)
+    }
+
+    if (finesBottom.length > 0) {
+      el.style.borderBottom = '2px dashed #e65100'
+      const label = finesBottom.map((a) => `Fin ${a.turno || 'Turno'} (${normalizeTimeStr(a.horaFin).slice(0, 5)})`).join(' · ')
+      const badge = document.createElement('span')
+      badge.className = 'turno-boundary-badge turno-boundary-badge--end-bottom'
+      badge.textContent = label
+      el.appendChild(badge)
+    }
+  },
   events: [],
   allDaySlot: false,
   nowIndicator: true,
@@ -2232,5 +2284,40 @@ const handleMobileSlotClick = (_dia, horario) => {
 :deep(.header-bloqueo-no-permitido) {
   opacity: 0.5;
   filter: grayscale(0.35);
+}
+
+:deep(.turno-boundary-badge) {
+  position: absolute;
+  left: 6px;
+  z-index: 4;
+  pointer-events: none;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+:deep(.turno-boundary-badge--start) {
+  top: 2px;
+  background-color: #e3f2fd;
+  color: #1565c0;
+  border: 1px solid #90caf9;
+}
+
+:deep(.turno-boundary-badge--end) {
+  top: 2px;
+  background-color: #fff3e0;
+  color: #e65100;
+  border: 1px solid #ffcc80;
+}
+
+:deep(.turno-boundary-badge--end-bottom) {
+  bottom: 2px;
+  background-color: #fff3e0;
+  color: #e65100;
+  border: 1px solid #ffcc80;
 }
 </style>

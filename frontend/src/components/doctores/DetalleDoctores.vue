@@ -78,10 +78,22 @@
                     <v-expansion-panels v-if="misAsignaciones.length > 0" flat v-model="selectedAsignacionId"
                         class="ga-3">
                         <v-expansion-panel v-for="asig in misAsignaciones" :key="asig.id" :value="asig.id"
-                            bg-color="grey-lighten-4" border rounded="xl" elevation="0">
+                            :bg-color="obtenerConflictoTurno(asig) ? 'amber-lighten-5' : 'grey-lighten-4'"
+                            border rounded="xl" elevation="0"
+                            :style="obtenerConflictoTurno(asig) ? 'border: 2px solid #f59e0b !important;' : ''">
                             <v-expansion-panel-title class="py-4">
                                 <div class="d-flex flex-column ga-1 flex-grow-1">
-                                    <span class="text-body-2 font-weight-black text-primary">{{ asig.turno }}</span>
+                                    <div class="d-flex align-center ga-2">
+                                        <span class="text-body-2 font-weight-black"
+                                            :class="obtenerConflictoTurno(asig) ? 'text-amber-900' : 'text-primary'">
+                                            {{ asig.turno }}
+                                        </span>
+                                        <v-chip v-if="obtenerConflictoTurno(asig)" size="x-small" color="warning"
+                                            variant="flat" class="font-weight-black">
+                                            <v-icon start size="12">mdi-alert</v-icon>
+                                            Choque
+                                        </v-chip>
+                                    </div>
                                     <span class="text-caption text-grey-darken-1">{{ asig.diasSemana }} • {{
                                         asig.horaInicio }} - {{ asig.horaFin }}</span>
                                 </div>
@@ -93,6 +105,11 @@
 
                             <v-expansion-panel-text>
                                 <div class="pt-2 border-t mt-2">
+                                    <div v-if="obtenerConflictoTurno(asig)"
+                                        class="text-caption font-weight-bold text-amber-900 bg-amber-lighten-4 pa-2 rounded-lg mb-3 d-flex align-center ga-2">
+                                        <v-icon color="warning" size="18">mdi-alert</v-icon>
+                                        <span>Consultorio ocupado por {{ obtenerConflictoTurno(asig).doctorNombre }} ({{ obtenerConflictoTurno(asig).horario }})</span>
+                                    </div>
                                     <div class="space-y-3">
                                         <div class="d-flex justify-space-between align-center">
                                             <span class="text-caption text-grey">Consultorio</span>
@@ -409,8 +426,51 @@ const onDeleteAsignacionConfirm = async () => {
 
 const misAsignaciones = computed(() => {
     if (!props.doctor?.id) return [];
-    return asignacionStore.asignaciones.filter(a => a.idDoctor === props.doctor.id);
+    return asignacionStore.asignaciones.filter(
+        a => Number(a.idDoctor) === Number(props.doctor.id) && a.activo !== false
+    );
 });
+
+const obtenerConflictoTurno = (asig) => {
+    if (!asig || !asig.idConsultorio || asig.activo === false) return null;
+    const horaIni = String(asig.horaInicio || '').slice(0, 5);
+    const horaFin = String(asig.horaFin || '').slice(0, 5);
+    const diasAsig = String(asig.diasSemana || '')
+        .split(',')
+        .map(d => d.trim().toUpperCase())
+        .filter(Boolean);
+
+    const conflicto = asignacionStore.asignaciones.find((other) => {
+        if (!other || other.activo === false || other.id === asig.id) return false;
+        if (Number(other.idConsultorio) !== Number(asig.idConsultorio)) return false;
+        if (Number(other.idDoctor) === Number(asig.idDoctor)) return false;
+
+        const diasOther = String(other.diasSemana || '')
+            .split(',')
+            .map(d => d.trim().toUpperCase())
+            .filter(Boolean);
+        const hayDias = diasAsig.some(d => diasOther.includes(d));
+        if (!hayDias && diasAsig.length > 0 && diasOther.length > 0) return false;
+
+        const otherIni = String(other.horaInicio || '').slice(0, 5);
+        const otherFin = String(other.horaFin || '').slice(0, 5);
+        if (horaIni && horaFin && otherIni && otherFin) {
+            if (horaIni >= otherFin || horaFin <= otherIni) return false;
+        }
+
+        return true;
+    });
+
+    if (!conflicto) return null;
+    const nombreDoc = conflicto.doctor?.persona
+        ? `${conflicto.doctor.persona.nombres || ''} ${conflicto.doctor.persona.primerApellido || ''}`.trim()
+        : conflicto.doctor?.nombre || `Doctor #${conflicto.idDoctor}`;
+
+    return {
+        doctorNombre: nombreDoc,
+        horario: `${String(conflicto.horaInicio || '').slice(0, 5)} - ${String(conflicto.horaFin || '').slice(0, 5)}`,
+    };
+};
 
 watch(() => props.doctor?.id, async (newVal) => {
     selectedAsignacionId.value = null;

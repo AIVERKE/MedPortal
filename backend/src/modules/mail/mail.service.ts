@@ -198,22 +198,47 @@ export class MailService {
     to: string,
     ctx: AppointmentMailContext & { nuevoConsultorio?: string },
   ): Promise<boolean> {
-    const consultorioInfo = ctx.nuevoConsultorio
-      ? `<p><strong>Nuevo consultorio:</strong> ${this.esc(ctx.nuevoConsultorio)}</p>`
-      : '';
+    const ubicacionCompleta = ctx.nuevoConsultorio
+      ? `${ctx.posta} – ${ctx.nuevoConsultorio}`
+      : ctx.posta;
     return this.sendMail({
       to,
-      subject: `Actualización de cita: cambio de consultorio — ${ctx.fecha} ${ctx.hora}`,
+      subject: `Actualización de consultorio para tu cita médica — MedPortal UMSA`,
       html: this.wrapHtml(
-        'Cambio de consultorio médico',
+        'Actualización de consultorio médico',
         `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
-        <p>Le informamos que por cuestiones administrativas se ha modificado el lugar de atención de su cita con el Dr. <strong>${this.esc(ctx.doctorNombre)}</strong>.</p>
-        <p><strong>Su cita se mantiene confirmada para el mismo día y hora:</strong></p>
+        <p>Te informamos que, por motivos administrativos, el consultorio asignado para tu cita con el/la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> (<strong>${this.esc(ctx.especialidad)}</strong>) ha sido trasladado.</p>
+        <p><strong>Tu cita se mantiene confirmada para el mismo día y hora:</strong></p>
         ${this.appointmentDetails(ctx)}
-        ${consultorioInfo}
-        <p style="color:#555;font-size:13px;">Le recomendamos presentarse con unos minutos de anticipación en el nuevo consultorio indicado.</p>`,
+        <p><strong>Nueva ubicación:</strong> ${this.esc(ubicacionCompleta)}</p>
+        <p style="color:#555;font-size:13px;">Agradecemos tu comprensión y te esperamos en la nueva ubicación.</p>`,
       ),
-      text: `Actualización de cita: Por cuestiones administrativas se cambió el lugar de su cita con Dr. ${ctx.doctorNombre} a ${ctx.posta}${ctx.nuevoConsultorio ? `, ${ctx.nuevoConsultorio}` : ''}. Su cita se mantiene para el ${ctx.fecha} a las ${ctx.hora}.`,
+      text: `Actualización de consultorio: Tu cita con Dr./Dra. ${ctx.doctorNombre} (${ctx.especialidad}) se mantiene confirmada para el ${ctx.fecha} a las ${ctx.hora}. Nueva ubicación: ${ubicacionCompleta}.`,
+    });
+  }
+
+  async sendAppointmentLocationStartReminder(
+    to: string,
+    ctx: AppointmentMailContext & {
+      fechaInicio: string;
+      nuevoConsultorio?: string;
+    },
+  ): Promise<boolean> {
+    const ubicacionCompleta = ctx.nuevoConsultorio
+      ? `${ctx.posta} – ${ctx.nuevoConsultorio}`
+      : ctx.posta;
+    return this.sendMail({
+      to,
+      subject: `Recordatorio: Nuevo consultorio de atención a partir de hoy — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Recordatorio de traslado de consultorio',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te recordamos que <strong>a partir de hoy, ${this.esc(ctx.fechaInicio)}</strong>, las consultas del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> (<strong>${this.esc(ctx.especialidad)}</strong>) se realizan en su nueva ubicación:</p>
+        <p><strong>Ubicación vigente:</strong> ${this.esc(ubicacionCompleta)}</p>
+        ${this.appointmentDetails(ctx)}
+        <p style="color:#555;font-size:13px;">Por favor, toma en cuenta este cambio al momento de asistir a tu consulta.</p>`,
+      ),
+      text: `Recordatorio: A partir de hoy ${ctx.fechaInicio}, las consultas de Dr./Dra. ${ctx.doctorNombre} (${ctx.especialidad}) se realizan en ${ubicacionCompleta}. Tu próxima cita es el ${ctx.fecha} a las ${ctx.hora}.`,
     });
   }
 
