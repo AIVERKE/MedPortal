@@ -240,6 +240,29 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
         }
     }
 
+    const cancelarSuspensionTemporal = async (idSuspension) => {
+        loading.value = true
+        error.value = null
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/suspensiones/${idSuspension}/cancelar`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+            })
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al cancelar la suspensión temporal')
+            }
+            const data = await res.json()
+            await Promise.all([fetchAsignaciones(), fetchSuspensionesActivas()])
+            return { success: true, data }
+        } catch (err) {
+            error.value = err.message
+            return { success: false, error: err.message }
+        } finally {
+            loading.value = false
+        }
+    }
+
     const deleteAsignacion = async (id) => {
         loading.value = true
         error.value = null
@@ -299,6 +322,7 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
         rotarConsultorio,
         suspenderTurno,
         suspenderTemporalmente,
+        cancelarSuspensionTemporal,
         previsualizarImpactoTurno,
         deleteAsignacion,
         reset

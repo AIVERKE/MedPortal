@@ -82,6 +82,21 @@ export class AsignacionDoctorConsultorioController {
     return this.asignacionService.rotarConsultorio(id, dto);
   }
 
+  @ApiOperation({
+    summary:
+      'Cancelar suspensión temporal anticipadamente (el titular retoma mañana)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Suspensión temporal cancelada exitosamente.',
+  })
+  @Post('suspensiones/:idSuspension/cancelar')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  cancelarSuspensionTemporal(
+    @Param('idSuspension', ParseIntPipe) idSuspension: number,
+  ) {
+    return this.asignacionService.cancelarSuspensionTemporal(idSuspension);
+  }
   @ApiOperation({ summary: 'Obtener suspensiones temporales activas' })
   @ApiResponse({ status: 200, description: 'Lista de suspensiones activas.' })
   @Get('suspensiones-activas')

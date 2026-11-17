@@ -14,6 +14,7 @@ import CalendarioAgendaDoctor from '@/components/doctor/CalendarioAgendaDoctor.v
 import PersonaAvatar from '@/components/common/PersonaAvatar.vue'
 import ModalEditarTurno from '@/components/doctores/ModalEditarTurno.vue'
 import ModalMensaje from '@/components/common/ModalMensaje.vue'
+import ModalConfirmacion from '@/components/common/ModalConfirmación.vue'
 
 const authStore = useAuthStore()
 const reservasStore = useReservasStore()
@@ -249,6 +250,44 @@ const obtenerSuspensionActivaTurno = (asig) => {
       s.activo !== false &&
       Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(asig.id),
   ) || null
+}
+
+const showConfirmCancelarSuspension = ref(false)
+const suspensionParaCancelar = ref(null)
+
+const solicitarCancelarSuspension = (susp) => {
+  suspensionParaCancelar.value = susp
+  showConfirmCancelarSuspension.value = true
+}
+
+const ejecutarCancelarSuspension = async () => {
+  const susp = suspensionParaCancelar.value
+  if (!susp?.idSuspensionTurno) return
+  showConfirmCancelarSuspension.value = false
+  submittingSuspension.value = true
+  try {
+    const res = await asignacionStore.cancelarSuspensionTemporal(susp.idSuspensionTurno)
+    if (res.success) {
+      const d = res.data || {}
+      msgModalSuspension.value = {
+        show: true,
+        title: 'Suspensión Temporal Cancelada',
+        message: `La suspensión temporal finalizará hoy. El médico titular retomará su consultorio mañana (${d.fechaVuelta || ''}) y se devolvieron ${d.citasDevueltas ?? 0} cita(s) a su agenda con aviso por correo.`,
+        type: 'success',
+      }
+      await fetchData()
+    } else {
+      msgModalSuspension.value = {
+        show: true,
+        title: 'Error al cancelar suspensión',
+        message: res.error || 'No se pudo cancelar la suspensión temporal.',
+        type: 'error',
+      }
+    }
+  } finally {
+    submittingSuspension.value = false
+    suspensionParaCancelar.value = null
+  }
 }
 
 const reservasPendientesDoctor = computed(() =>
@@ -756,13 +795,33 @@ const obtenerConflictoTurno = (asig) => {
                   <span>Consultorio ocupado por {{ obtenerConflictoTurno(asig).doctorNombre }} ({{ obtenerConflictoTurno(asig).horario }})</span>
                 </div>
 
-                <div v-if="obtenerSuspensionActivaTurno(asig)" class="text-caption font-weight-bold text-orange-darken-4 bg-orange-lighten-5 pa-2 rounded-lg mb-2 d-flex align-center ga-2 border">
-                  <v-icon color="warning" size="18">mdi-calendar-clock</v-icon>
-                  <span>
-                    Suspendido del {{ String(obtenerSuspensionActivaTurno(asig).fechaInicio).slice(0, 10) }}
-                    al {{ String(obtenerSuspensionActivaTurno(asig).fechaFin).slice(0, 10) }} ·
-                    Reemplaza: {{ obtenerSuspensionActivaTurno(asig).doctorReemplazo?.persona ? `${obtenerSuspensionActivaTurno(asig).doctorReemplazo.persona.nombres} ${obtenerSuspensionActivaTurno(asig).doctorReemplazo.persona.primerApellido}` : 'Médico asignado' }}
-                  </span>
+                <div v-if="obtenerSuspensionActivaTurno(asig)" class="text-caption font-weight-bold text-orange-darken-4 bg-orange-lighten-5 pa-2 rounded-lg mb-2 border">
+                  <div class="d-flex align-center ga-2">
+                    <v-icon color="warning" size="18">mdi-calendar-clock</v-icon>
+                    <span>
+                      Suspendido del {{ String(obtenerSuspensionActivaTurno(asig).fechaInicio).slice(0, 10) }}
+                      al {{ String(obtenerSuspensionActivaTurno(asig).fechaFin).slice(0, 10) }} ·
+                      Reemplaza: {{ obtenerSuspensionActivaTurno(asig).doctorReemplazo?.persona ? `${obtenerSuspensionActivaTurno(asig).doctorReemplazo.persona.nombres} ${obtenerSuspensionActivaTurno(asig).doctorReemplazo.persona.primerApellido}` : 'Médico asignado' }}
+                    </span>
+                  </div>
+                  <div class="d-flex justify-end mt-1">
+                    <v-tooltip text="Finaliza la suspensión hoy; el médico titular vuelve mañana y recupera sus citas futuras" location="top">
+                      <template #activator="{ props: tipProps }">
+                        <v-btn
+                          v-bind="tipProps"
+                          size="x-small"
+                          variant="tonal"
+                          color="error"
+                          rounded="lg"
+                          class="text-none font-weight-bold"
+                          prepend-icon="mdi-close-circle-outline"
+                          @click="solicitarCancelarSuspension(obtenerSuspensionActivaTurno(asig))"
+                        >
+                          Cancelar suspensión
+                        </v-btn>
+                      </template>
+                    </v-tooltip>
+                  </div>
                 </div>
 
                 <div class="text-caption text-medium-emphasis mt-1">
@@ -1414,6 +1473,18 @@ const obtenerConflictoTurno = (asig) => {
       :message="msgModalSuspension.message"
       :type="msgModalSuspension.type"
       @confirm="msgModalSuspension.show = false"
+    />
+
+    <ModalConfirmacion
+      v-model="showConfirmCancelarSuspension"
+      title="¿Cancelar suspensión temporal?"
+      message="La suspensión temporal quedará vigente hasta el final del día de hoy. A partir de mañana, el médico titular volverá a su consultorio y las citas futuras pendientes regresarán a su agenda (con aviso por correo a los pacientes)."
+      type="warning"
+      confirm-text="Sí, cancelar suspensión"
+      cancel-text="Volver"
+      :loading="submittingSuspension"
+      @confirm="ejecutarCancelarSuspension"
+      @cancel="showConfirmCancelarSuspension = false"
     />
   </v-container>
 </template>

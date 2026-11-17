@@ -320,6 +320,55 @@ export class MailService {
     });
   }
 
+  async sendTemporarySuspensionCancelledToPatient(
+    to: string,
+    ctx: AppointmentMailContext & {
+      fechaVuelta: string;
+      conRecordatorioCita: boolean;
+    },
+  ): Promise<boolean> {
+    const recordatorioHtml = ctx.conRecordatorioCita
+      ? `<p><strong>Recordatorio de tu cita confirmada:</strong></p>${this.appointmentDetails(ctx)}`
+      : '';
+    const recordatorioText = ctx.conRecordatorioCita
+      ? ` Recordatorio de tu cita: ${ctx.fecha} a las ${ctx.hora} en ${ctx.posta}.`
+      : '';
+
+    return this.sendMail({
+      to,
+      subject: `Reincorporación de médico titular — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Fin anticipado de suspensión temporal',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te informamos que la suspensión temporal del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> finaliza el día de hoy. A partir de mañana <strong>${this.esc(ctx.fechaVuelta)}</strong>, el médico titular vuelve a atender en su consultorio habitual.</p>
+        ${recordatorioHtml}`,
+      ),
+      text: `Aviso: La suspensión temporal de Dr./Dra. ${ctx.doctorNombre} termina hoy. Desde mañana ${ctx.fechaVuelta} vuelve a su consultorio.${recordatorioText}`,
+    });
+  }
+
+  async sendTemporarySuspensionCancelledToReplacement(
+    to: string,
+    ctx: {
+      doctorReemplazoNombre: string;
+      doctorTitularNombre: string;
+      fechaVuelta: string;
+      citasDevueltas: number;
+    },
+  ): Promise<boolean> {
+    return this.sendMail({
+      to,
+      subject: `Fin anticipado de reemplazo temporal — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Fin de cobertura temporal',
+        `<p>Estimado/a <strong>Dr./Dra. ${this.esc(ctx.doctorReemplazoNombre)}</strong>,</p>
+        <p>Te informamos que la suspensión temporal del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorTitularNombre)}</strong> finaliza el día de hoy, retomando su consultorio a partir de mañana <strong>${this.esc(ctx.fechaVuelta)}</strong>.</p>
+        <p>Se han devuelto <strong>${ctx.citasDevueltas}</strong> cita(s) pendiente(s) a partir de mañana a la agenda del médico titular.</p>`,
+      ),
+      text: `Fin de reemplazo temporal: Dr./Dra. ${ctx.doctorTitularNombre} retoma su consultorio desde mañana ${ctx.fechaVuelta}. Se devolvieron ${ctx.citasDevueltas} cita(s) a su agenda.`,
+    });
+  }
+
   async sendAppointmentShiftChangedPending(
     to: string,
     ctx: AppointmentMailContext,

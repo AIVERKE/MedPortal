@@ -23,6 +23,7 @@ import {
 import CalendarioMobileSemana from '@/components/calendario/CalendarioMobileSemana.vue'
 import { alignSlotMaxToCompleteIntervals } from '@/utils/slotTime'
 import { useBloqueosHorarioStore } from '@/stores/bloqueosHorario'
+import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio'
 import { useTutorialStore } from '@/stores/tutorial'
 
 const props = defineProps({
@@ -49,6 +50,7 @@ const reservasStore = useReservasStore()
 const authStore = useAuthStore()
 const postasStore = usePostasStore()
 const bloqueosStore = useBloqueosHorarioStore()
+const asignacionStore = useAsignacionDoctoresStore()
 const tutorialStore = useTutorialStore()
 const { smAndDown, mobile } = useDisplay()
 const router = useRouter()
@@ -1214,6 +1216,24 @@ const handleDateClick = (info) => {
 
   if (modoReagendar.value && reservaEnReagendacion.value) {
     showAccionesSlot.value = false
+    if (start.getTime() <= Date.now()) {
+      conflictoMensaje.value = 'No se puede reagendar a una fecha u horario que ya pasó.'
+      return
+    }
+    const fechaCita = getLocalDateString(start)
+    const idDocActual = Number(props.doctor?.id ?? props.doctor?.idDoctor)
+    const suspEnFecha = (asignacionStore.suspensionesActivas || []).find((s) => {
+      if (s.activo === false) return false
+      const idTitular = Number(s.doctorTitular?.idDoctor ?? s.idDoctorTitular)
+      if (!idDocActual || idTitular !== idDocActual) return false
+      const fIni = String(s.fechaInicio || '').slice(0, 10)
+      const fFin = String(s.fechaFin || '').slice(0, 10)
+      return fIni && fFin && fechaCita >= fIni && fechaCita <= fFin
+    })
+    if (suspEnFecha) {
+      conflictoMensaje.value = `No puedes reagendar dentro de tu período de suspensión temporal (${String(suspEnFecha.fechaInicio).slice(0, 10)} al ${String(suspEnFecha.fechaFin).slice(0, 10)}).`
+      return
+    }
     const rawIdActual = reservaReagendarRawId.value
 
     const existeReserva = eventosCalendario.value.some((evento) => {
@@ -1235,7 +1255,6 @@ const handleDateClick = (info) => {
       return
     }
 
-    const fechaCita = getLocalDateString(start)
     const horaInicioCita = start.toTimeString().slice(0, 8)
     const horaFinCita = end.toTimeString().slice(0, 8)
 
