@@ -5,6 +5,7 @@ import { EspecialidadMedica } from './entities/especialidad-medica.entity';
 import { PostaMedica } from './entities/posta-medica.entity';
 import { ConsultorioEspecialidad } from './entities/consultorio-especialidad.entity';
 import { AsignacionDoctorConsultorio } from './entities/asignacion-doctor-consultorio.entity';
+import { SuspensionTurnoDoctor } from './entities/suspension-turno-doctor.entity';
 import { FechaCierre } from './entities/fecha-cierre.entity';
 import { Derivacion } from './entities/derivacion.entity';
 import { Emergencia } from './entities/emergencia.entity';
@@ -29,6 +30,7 @@ import { EmergenciasController } from './emergencias.controller';
       PostaMedica,
       ConsultorioEspecialidad,
       AsignacionDoctorConsultorio,
+      SuspensionTurnoDoctor,
       FechaCierre,
       Derivacion,
       Emergencia,

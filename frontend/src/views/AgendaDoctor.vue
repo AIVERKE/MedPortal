@@ -13,6 +13,7 @@ import AgendaMes from '@/components/doctor/AgendaMes.vue'
 import CalendarioAgendaDoctor from '@/components/doctor/CalendarioAgendaDoctor.vue'
 import PersonaAvatar from '@/components/common/PersonaAvatar.vue'
 import ModalEditarTurno from '@/components/doctores/ModalEditarTurno.vue'
+import ModalMensaje from '@/components/common/ModalMensaje.vue'
 
 const authStore = useAuthStore()
 const reservasStore = useReservasStore()
@@ -97,6 +98,182 @@ const pendingSlotAgendar = ref(null)
 const showModalCambiarConsultorio = ref(false)
 const turnoSeleccionadoParaCambio = ref(null)
 const showModalHistorialTurnos = ref(false)
+
+// Mockups: Suspender y Suspender Temporalmente
+const showModalSuspender = ref(false)
+const showModalSuspenderTemporal = ref(false)
+const turnoSeleccionadoSuspension = ref(null)
+const suspenderForm = ref({
+  idDoctorDestino: null,
+})
+const suspenderTemporalForm = ref({
+  idDoctorReemplazo: null,
+  fechaInicio: '',
+  fechaFin: '',
+  motivo: '',
+})
+
+const diasSemanaOptions = [
+  { label: 'L', value: 'LUNES' },
+  { label: 'M', value: 'MARTES' },
+  { label: 'X', value: 'MIERCOLES' },
+  { label: 'J', value: 'JUEVES' },
+  { label: 'V', value: 'VIERNES' },
+  { label: 'S', value: 'SABADO' },
+  { label: 'D', value: 'DOMINGO' },
+]
+
+const getDiasTurnoArray = (diasSemanaStr) => {
+  if (Array.isArray(diasSemanaStr)) return diasSemanaStr.map((d) => String(d).trim().toUpperCase())
+  return String(diasSemanaStr || '')
+    .split(',')
+    .map((d) => d.trim().toUpperCase())
+    .filter(Boolean)
+}
+
+const doctoresReemplazoOptions = computed(() => {
+  const docActualId = Number(doctorProfile.value?.id)
+  return doctoresAgenda.value.filter((d) => Number(d.id) !== docActualId)
+})
+
+const esDoctorOtraEspecialidad = (idDoctor) => {
+  if (!idDoctor || !turnoSeleccionadoSuspension.value) return false
+  const doc = doctoresAgenda.value.find((d) => Number(d.id) === Number(idDoctor))
+  if (!doc) return false
+  const espTurnoId =
+    turnoSeleccionadoSuspension.value.idEspecialidad ??
+    turnoSeleccionadoSuspension.value.especialidad?.idEspecialidadMedica
+  if (espTurnoId && doc.idEspecialidad) {
+    return Number(doc.idEspecialidad) !== Number(espTurnoId)
+  }
+  const espTurnoNombre = turnoSeleccionadoSuspension.value.especialidad?.nombre
+  if (espTurnoNombre && doc.especialidad) {
+    return doc.especialidad.toLowerCase().trim() !== espTurnoNombre.toLowerCase().trim()
+  }
+  return false
+}
+
+const doctorDestinoEsOtraEspecialidad = computed(() =>
+  esDoctorOtraEspecialidad(suspenderForm.value.idDoctorDestino),
+)
+
+const doctorReemplazoEsOtraEspecialidad = computed(() =>
+  esDoctorOtraEspecialidad(suspenderTemporalForm.value.idDoctorReemplazo),
+)
+
+const submittingSuspension = ref(false)
+const msgModalSuspension = ref({
+  show: false,
+  title: '',
+  message: '',
+  type: 'info',
+})
+
+const confirmarSuspensionTurno = async () => {
+  if (!turnoSeleccionadoSuspension.value?.id || !suspenderForm.value.idDoctorDestino) return
+  submittingSuspension.value = true
+  try {
+    const res = await asignacionStore.suspenderTurno(turnoSeleccionadoSuspension.value.id, {
+      idDoctorDestino: Number(suspenderForm.value.idDoctorDestino),
+    })
+    if (res.success) {
+      showModalSuspender.value = false
+      const d = res.data || {}
+      msgModalSuspension.value = {
+        show: true,
+        title: 'Turno Suspendido',
+        message: `El turno ha sido suspendido. ${d.citasMigradas ?? 0} cita(s) migrada(s) al médico destino${d.citasCanceladas ? ` y ${d.citasCanceladas} cita(s) cancelada(s) por choque de horario (notificadas por correo)` : ''}.`,
+        type: 'success',
+      }
+      await fetchData()
+    } else {
+      msgModalSuspension.value = {
+        show: true,
+        title: 'Error al suspender',
+        message: res.error || 'No se pudo completar la suspensión del turno.',
+        type: 'error',
+      }
+    }
+  } finally {
+    submittingSuspension.value = false
+  }
+}
+
+const confirmarSuspensionTemporal = async () => {
+  if (
+    !turnoSeleccionadoSuspension.value?.id ||
+    !suspenderTemporalForm.value.idDoctorReemplazo ||
+    !suspenderTemporalForm.value.fechaInicio ||
+    !suspenderTemporalForm.value.fechaFin
+  ) {
+    return
+  }
+  submittingSuspension.value = true
+  try {
+    const res = await asignacionStore.suspenderTemporalmente(
+      turnoSeleccionadoSuspension.value.id,
+      {
+        idDoctorReemplazo: Number(suspenderTemporalForm.value.idDoctorReemplazo),
+        fechaInicio: suspenderTemporalForm.value.fechaInicio,
+        fechaFin: suspenderTemporalForm.value.fechaFin,
+        motivo: suspenderTemporalForm.value.motivo || undefined,
+      },
+    )
+    if (res.success) {
+      showModalSuspenderTemporal.value = false
+      const d = res.data || {}
+      msgModalSuspension.value = {
+        show: true,
+        title: 'Suspensión Temporal Registrada',
+        message: `Suspensión temporal registrada. ${d.citasReasignadas ?? 0} cita(s) dentro del período fueron asignadas al médico reemplazante${d.citasCanceladas ? ` y ${d.citasCanceladas} cita(s) cancelada(s) por choque de horario` : ''}.`,
+        type: 'success',
+      }
+      await fetchData()
+    } else {
+      msgModalSuspension.value = {
+        show: true,
+        title: 'Error al suspender temporalmente',
+        message: res.error || 'No se pudo registrar la suspensión temporal.',
+        type: 'error',
+      }
+    }
+  } finally {
+    submittingSuspension.value = false
+  }
+}
+
+const obtenerSuspensionActivaTurno = (asig) => {
+  if (!asig?.id) return null
+  return (asignacionStore.suspensionesActivas || []).find(
+    (s) =>
+      s.activo !== false &&
+      Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(asig.id),
+  ) || null
+}
+
+const reservasPendientesDoctor = computed(() =>
+  (doctorReservas.value || []).filter(
+    (r) => String(r.estado || '').toUpperCase() === 'PENDIENTE',
+  ),
+)
+
+const abrirModalSuspender = (asig) => {
+  turnoSeleccionadoSuspension.value = asig
+  suspenderForm.value = { idDoctorDestino: null }
+  showModalSuspender.value = true
+}
+
+const abrirModalSuspenderTemporal = (asig) => {
+  turnoSeleccionadoSuspension.value = asig
+  const hoyIso = new Date().toISOString().split('T')[0]
+  suspenderTemporalForm.value = {
+    idDoctorReemplazo: null,
+    fechaInicio: hoyIso,
+    fechaFin: '',
+    motivo: '',
+  }
+  showModalSuspenderTemporal.value = true
+}
 
 const abrirCambiarConsultorio = (asig) => {
   turnoSeleccionadoParaCambio.value = asig
@@ -294,6 +471,7 @@ const fetchData = async () => {
       asignacionStore.asignaciones.length === 0
         ? asignacionStore.fetchAsignaciones()
         : Promise.resolve(),
+      asignacionStore.fetchSuspensionesActivas(),
       reservasStore.fetchReservasByDoctor(idPersona).then((data) => {
         doctorReservas.value = data || []
       }),
@@ -578,6 +756,15 @@ const obtenerConflictoTurno = (asig) => {
                   <span>Consultorio ocupado por {{ obtenerConflictoTurno(asig).doctorNombre }} ({{ obtenerConflictoTurno(asig).horario }})</span>
                 </div>
 
+                <div v-if="obtenerSuspensionActivaTurno(asig)" class="text-caption font-weight-bold text-orange-darken-4 bg-orange-lighten-5 pa-2 rounded-lg mb-2 d-flex align-center ga-2 border">
+                  <v-icon color="warning" size="18">mdi-calendar-clock</v-icon>
+                  <span>
+                    Suspendido del {{ String(obtenerSuspensionActivaTurno(asig).fechaInicio).slice(0, 10) }}
+                    al {{ String(obtenerSuspensionActivaTurno(asig).fechaFin).slice(0, 10) }} ·
+                    Reemplaza: {{ obtenerSuspensionActivaTurno(asig).doctorReemplazo?.persona ? `${obtenerSuspensionActivaTurno(asig).doctorReemplazo.persona.nombres} ${obtenerSuspensionActivaTurno(asig).doctorReemplazo.persona.primerApellido}` : 'Médico asignado' }}
+                  </span>
+                </div>
+
                 <div class="text-caption text-medium-emphasis mt-1">
                   {{ asig.diasSemana || 'Todos los días' }}
                 </div>
@@ -594,18 +781,57 @@ const obtenerConflictoTurno = (asig) => {
                 </div>
               </div>
 
-              <div class="mt-3 pt-2 border-t d-flex justify-end">
-                <v-btn
-                  size="small"
-                  variant="tonal"
-                  color="primary"
-                  rounded="lg"
-                  class="text-none font-weight-bold"
-                  prepend-icon="mdi-swap-horizontal"
-                  @click="abrirCambiarConsultorio(asig)"
-                >
-                  Cambiar consultorio
-                </v-btn>
+              <div class="mt-3 pt-2 border-t d-flex flex-wrap justify-end ga-2">
+                <v-tooltip text="Rotar o cambiar el consultorio de este turno" location="top">
+                  <template #activator="{ props: tipProps }">
+                    <v-btn
+                      v-bind="tipProps"
+                      size="small"
+                      variant="tonal"
+                      color="primary"
+                      rounded="lg"
+                      class="text-none font-weight-bold"
+                      prepend-icon="mdi-swap-horizontal"
+                      @click="abrirCambiarConsultorio(asig)"
+                    >
+                      Cambiar consultorio
+                    </v-btn>
+                  </template>
+                </v-tooltip>
+
+                <v-tooltip text="Suspender este turno y migrar sus reservas a otro médico" location="top">
+                  <template #activator="{ props: tipProps }">
+                    <v-btn
+                      v-bind="tipProps"
+                      size="small"
+                      variant="tonal"
+                      color="error"
+                      rounded="lg"
+                      class="text-none font-weight-bold"
+                      prepend-icon="mdi-account-switch"
+                      @click="abrirModalSuspender(asig)"
+                    >
+                      Suspender
+                    </v-btn>
+                  </template>
+                </v-tooltip>
+
+                <v-tooltip text="Suspender temporalmente asignando un médico reemplazante en un rango de fechas" location="top">
+                  <template #activator="{ props: tipProps }">
+                    <v-btn
+                      v-bind="tipProps"
+                      size="small"
+                      variant="tonal"
+                      color="warning"
+                      rounded="lg"
+                      class="text-none font-weight-bold"
+                      prepend-icon="mdi-calendar-clock"
+                      @click="abrirModalSuspenderTemporal(asig)"
+                    >
+                      Suspender Temporalmente
+                    </v-btn>
+                  </template>
+                </v-tooltip>
               </div>
             </v-card>
           </v-col>
@@ -819,6 +1045,376 @@ const obtenerConflictoTurno = (asig) => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <!-- Mockup Modal: Suspender Turno y Migrar Reservas -->
+    <v-dialog v-model="showModalSuspender" max-width="560" persistent scrollable class="rounded-xl">
+      <v-card class="rounded-xl overflow-hidden">
+        <v-card-title class="pa-0">
+          <v-toolbar color="primary" flat dark>
+            <v-icon start class="ms-4">mdi-account-switch</v-icon>
+            <span class="text-h6 font-weight-bold">Suspender Turno</span>
+            <v-spacer />
+            <v-btn icon="mdi-close" variant="text" @click="showModalSuspender = false" />
+          </v-toolbar>
+        </v-card-title>
+
+        <v-card-text class="pa-6 pa-md-8">
+          <p class="text-subtitle-2 text-medium-emphasis mb-6">
+            Revisa los datos del turno actual y selecciona el médico al que se migrarán las reservas pendientes.
+          </p>
+
+          <template v-if="turnoSeleccionadoSuspension">
+            <!-- SECCIÓN: TURNO -->
+            <div class="section-title mb-4">
+              <v-icon size="18" class="me-2" color="primary">mdi-weather-sunset-up</v-icon>
+              <span>Información del Turno</span>
+            </div>
+            <v-text-field
+              :model-value="turnoSeleccionadoSuspension.turno || 'Turno'"
+              label="Descripción del turno"
+              variant="outlined"
+              rounded="lg"
+              bg-color="grey-lighten-4"
+              prepend-inner-icon="mdi-clock-time-four-outline"
+              readonly
+              class="mb-4"
+            />
+
+            <!-- SECCIÓN: DÍAS -->
+            <div class="section-title mb-4">
+              <v-icon size="18" class="me-2" color="primary">mdi-calendar-multiselect</v-icon>
+              <span>Días de Atención</span>
+            </div>
+            <div class="chips-wrapper pa-4 rounded-xl border bg-grey-lighten-5 mb-6">
+              <div class="d-flex flex-wrap gap-2">
+                <v-chip
+                  v-for="d in diasSemanaOptions"
+                  :key="d.value"
+                  variant="flat"
+                  :class="['day-chip', { active: getDiasTurnoArray(turnoSeleccionadoSuspension.diasSemana).includes(d.value) }]"
+                >
+                  <span class="font-weight-bold">{{ d.label }}</span>
+                </v-chip>
+              </div>
+            </div>
+
+            <!-- SECCIÓN: HORARIO -->
+            <div class="section-title mb-4">
+              <v-icon size="18" class="me-2" color="primary">mdi-clock-outline</v-icon>
+              <span>Horario Académico</span>
+            </div>
+            <v-row class="mb-4">
+              <v-col cols="6">
+                <v-text-field
+                  :model-value="formatHora(turnoSeleccionadoSuspension.horaInicio)"
+                  label="Hora Inicio"
+                  variant="outlined"
+                  rounded="lg"
+                  bg-color="grey-lighten-4"
+                  prepend-inner-icon="mdi-clock-start"
+                  readonly
+                />
+              </v-col>
+              <v-col cols="6">
+                <v-text-field
+                  :model-value="formatHora(turnoSeleccionadoSuspension.horaFin)"
+                  label="Hora Fin"
+                  variant="outlined"
+                  rounded="lg"
+                  bg-color="grey-lighten-4"
+                  prepend-inner-icon="mdi-clock-end"
+                  readonly
+                />
+              </v-col>
+            </v-row>
+
+            <!-- SECCIÓN: LUGAR -->
+            <div class="section-title mb-4">
+              <v-icon size="18" class="me-2" color="primary">mdi-hospital-building</v-icon>
+              <span>Lugar de Atención</span>
+            </div>
+            <v-row class="mb-4">
+              <v-col cols="12" sm="6">
+                <v-text-field
+                  :model-value="turnoSeleccionadoSuspension.consultorio?.posta?.nombre || doctorProfile?.posta || 'No asignada'"
+                  label="Posta Médica"
+                  variant="outlined"
+                  rounded="lg"
+                  bg-color="grey-lighten-4"
+                  prepend-inner-icon="mdi-map-marker-outline"
+                  readonly
+                  hide-details
+                />
+              </v-col>
+              <v-col cols="12" sm="6">
+                <v-text-field
+                  :model-value="turnoSeleccionadoSuspension.consultorio?.numeroConsultorio ? `N° ${turnoSeleccionadoSuspension.consultorio.numeroConsultorio}` : 'No asignado'"
+                  label="Consultorio"
+                  variant="outlined"
+                  rounded="lg"
+                  bg-color="grey-lighten-4"
+                  prepend-inner-icon="mdi-door-open"
+                  readonly
+                  hide-details
+                />
+              </v-col>
+            </v-row>
+          </template>
+
+          <!-- SECCIÓN: MIGRAR RESERVAS -->
+          <div class="section-title mt-6 mb-4">
+            <v-icon size="18" class="me-2" color="primary">mdi-account-arrow-right</v-icon>
+            <span>Migración de Reservas</span>
+          </div>
+          <v-autocomplete
+            v-model="suspenderForm.idDoctorDestino"
+            :items="doctoresReemplazoOptions"
+            item-title="nombre"
+            item-value="id"
+            label="Seleccionar doctor para migrar reservas"
+            placeholder="Busca y selecciona un médico..."
+            prepend-inner-icon="mdi-doctor"
+            variant="outlined"
+            rounded="lg"
+            bg-color="white"
+            clearable
+            class="mb-4"
+          >
+            <template #item="{ props: itemProps, item }">
+              <v-list-item v-bind="itemProps" :subtitle="item.raw.especialidad" />
+            </template>
+          </v-autocomplete>
+
+          <v-alert
+            v-if="doctorDestinoEsOtraEspecialidad"
+            type="warning"
+            variant="tonal"
+            rounded="xl"
+            class="mb-4"
+            border="start"
+          >
+            <template #prepend>
+              <v-icon color="warning" size="24">mdi-alert</v-icon>
+            </template>
+            <div class="text-subtitle-2 font-weight-bold mb-1">Especialidad diferente</div>
+            <div class="text-body-2">
+              El médico seleccionado no pertenece a la especialidad de este turno (<strong>{{ turnoSeleccionadoSuspension?.especialidad?.nombre || 'Actual' }}</strong>). Puedes continuar si deseas asignarlo de todas formas.
+            </div>
+          </v-alert>
+
+          <v-alert type="info" variant="tonal" rounded="xl" border="start">
+            <template #prepend>
+              <v-icon color="info" size="24">mdi-calendar-sync</v-icon>
+            </template>
+            <div class="text-subtitle-2 font-weight-bold mb-1">Resumen de Migración</div>
+            <div class="text-body-2">
+              Se migrarán <strong>{{ reservasPendientesDoctor.length }}</strong> cita(s) pendiente(s) al médico seleccionado. Si existe choque con una cita previa del médico destino, la cita entrante se cancelará con aviso por correo.
+            </div>
+          </v-alert>
+        </v-card-text>
+
+        <v-divider />
+
+        <v-card-actions class="pa-6 d-flex gap-3">
+          <v-btn
+            variant="text"
+            color="grey-darken-1"
+            rounded="xl"
+            class="text-none font-weight-bold flex-grow-1"
+            size="large"
+            @click="showModalSuspender = false"
+          >
+            Cancelar
+          </v-btn>
+          <v-btn
+            color="primary"
+            variant="flat"
+            rounded="xl"
+            class="text-none font-weight-bold flex-grow-1"
+            size="large"
+            elevation="4"
+            :loading="submittingSuspension"
+            :disabled="!suspenderForm.idDoctorDestino"
+            @click="confirmarSuspensionTurno"
+          >
+            Confirmar suspensión
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- Mockup Modal: Suspender Temporalmente -->
+    <v-dialog v-model="showModalSuspenderTemporal" max-width="560" persistent scrollable class="rounded-xl">
+      <v-card class="rounded-xl overflow-hidden">
+        <v-card-title class="pa-0">
+          <v-toolbar color="primary" flat dark>
+            <v-icon start class="ms-4">mdi-calendar-clock</v-icon>
+            <span class="text-h6 font-weight-bold">Suspender Temporalmente</span>
+            <v-spacer />
+            <v-btn icon="mdi-close" variant="text" @click="showModalSuspenderTemporal = false" />
+          </v-toolbar>
+        </v-card-title>
+
+        <v-card-text class="pa-6 pa-md-8">
+          <p class="text-subtitle-2 text-medium-emphasis mb-6">
+            Asigna un médico reemplazante, el período de suspensión temporal y el motivo correspondiente.
+          </p>
+
+          <!-- SECCIÓN: TURNO -->
+          <template v-if="turnoSeleccionadoSuspension">
+            <div class="section-title mb-4">
+              <v-icon size="18" class="me-2" color="primary">mdi-weather-sunset-up</v-icon>
+              <span>Turno a Suspender</span>
+            </div>
+            <v-row class="mb-4">
+              <v-col cols="12" sm="6">
+                <v-text-field
+                  :model-value="`${turnoSeleccionadoSuspension.turno || 'Turno'} (${formatHora(turnoSeleccionadoSuspension.horaInicio)} – ${formatHora(turnoSeleccionadoSuspension.horaFin)})`"
+                  label="Turno y horario"
+                  variant="outlined"
+                  rounded="lg"
+                  bg-color="grey-lighten-4"
+                  prepend-inner-icon="mdi-clock-outline"
+                  readonly
+                  hide-details
+                />
+              </v-col>
+              <v-col cols="12" sm="6">
+                <v-text-field
+                  :model-value="doctorProfile?.nombre || ''"
+                  label="Médico titular"
+                  variant="outlined"
+                  rounded="lg"
+                  bg-color="grey-lighten-4"
+                  prepend-inner-icon="mdi-doctor"
+                  readonly
+                  hide-details
+                />
+              </v-col>
+            </v-row>
+          </template>
+
+          <!-- SECCIÓN: REEMPLAZANTE -->
+          <div class="section-title mt-4 mb-4">
+            <v-icon size="18" class="me-2" color="primary">mdi-account-convert</v-icon>
+            <span>Médico Reemplazante</span>
+          </div>
+          <v-autocomplete
+            v-model="suspenderTemporalForm.idDoctorReemplazo"
+            :items="doctoresReemplazoOptions"
+            item-title="nombre"
+            item-value="id"
+            label="Doctor que reemplaza al médico actual"
+            placeholder="Selecciona el médico reemplazante..."
+            prepend-inner-icon="mdi-doctor"
+            variant="outlined"
+            rounded="lg"
+            bg-color="white"
+            clearable
+            class="mb-4"
+          >
+            <template #item="{ props: itemProps, item }">
+              <v-list-item v-bind="itemProps" :subtitle="item.raw.especialidad" />
+            </template>
+          </v-autocomplete>
+
+          <v-alert
+            v-if="doctorReemplazoEsOtraEspecialidad"
+            type="warning"
+            variant="tonal"
+            rounded="xl"
+            class="mb-4"
+            border="start"
+          >
+            <template #prepend>
+              <v-icon color="warning" size="24">mdi-alert</v-icon>
+            </template>
+            <div class="text-subtitle-2 font-weight-bold mb-1">Especialidad diferente</div>
+            <div class="text-body-2">
+              El médico seleccionado no pertenece a la especialidad de este turno (<strong>{{ turnoSeleccionadoSuspension?.especialidad?.nombre || 'Actual' }}</strong>). Puedes continuar si deseas asignarlo como reemplazante temporal.
+            </div>
+          </v-alert>
+
+          <!-- SECCIÓN: PERÍODO Y MOTIVO -->
+          <div class="section-title mb-4">
+            <v-icon size="18" class="me-2" color="primary">mdi-calendar-range</v-icon>
+            <span>Período y Motivo</span>
+          </div>
+          <v-row class="mb-2">
+            <v-col cols="12" sm="6">
+              <v-text-field
+                v-model="suspenderTemporalForm.fechaInicio"
+                label="Fecha Inicio"
+                type="date"
+                variant="outlined"
+                rounded="lg"
+                bg-color="white"
+                prepend-inner-icon="mdi-calendar-start"
+              />
+            </v-col>
+            <v-col cols="12" sm="6">
+              <v-text-field
+                v-model="suspenderTemporalForm.fechaFin"
+                label="Fecha Fin"
+                type="date"
+                variant="outlined"
+                rounded="lg"
+                bg-color="white"
+                prepend-inner-icon="mdi-calendar-end"
+              />
+            </v-col>
+          </v-row>
+
+          <v-textarea
+            v-model="suspenderTemporalForm.motivo"
+            label="Motivo de suspensión temporal"
+            placeholder="Ej: Vacaciones, baja médica, comisión académica..."
+            variant="outlined"
+            rounded="lg"
+            bg-color="white"
+            rows="3"
+            prepend-inner-icon="mdi-text-box-outline"
+            hide-details
+          />
+        </v-card-text>
+
+        <v-divider />
+
+        <v-card-actions class="pa-6 d-flex gap-3">
+          <v-btn
+            variant="text"
+            color="grey-darken-1"
+            rounded="xl"
+            class="text-none font-weight-bold flex-grow-1"
+            size="large"
+            @click="showModalSuspenderTemporal = false"
+          >
+            Cancelar
+          </v-btn>
+          <v-btn
+            color="primary"
+            variant="flat"
+            rounded="xl"
+            class="text-none font-weight-bold flex-grow-1"
+            size="large"
+            elevation="4"
+            :loading="submittingSuspension"
+            :disabled="!suspenderTemporalForm.idDoctorReemplazo || !suspenderTemporalForm.fechaInicio || !suspenderTemporalForm.fechaFin"
+            @click="confirmarSuspensionTemporal"
+          >
+            Confirmar suspensión
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <ModalMensaje
+      v-model="msgModalSuspension.show"
+      :title="msgModalSuspension.title"
+      :message="msgModalSuspension.message"
+      :type="msgModalSuspension.type"
+      @confirm="msgModalSuspension.show = false"
+    />
   </v-container>
 </template>
 
@@ -831,5 +1427,43 @@ const obtenerConflictoTurno = (asig) => {
 .agenda-doctor-page--mobile {
   width: 100%;
   overflow-x: hidden;
+}
+
+.gap-2 {
+  gap: 8px;
+}
+
+.gap-3 {
+  gap: 12px;
+}
+
+.section-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-weight: 800;
+  color: rgb(var(--v-theme-medium-emphasis));
+  display: flex;
+  align-items: center;
+}
+
+.day-chip {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 12px !important;
+  background: white !important;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.1) !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
+  pointer-events: none;
+}
+
+.day-chip.active {
+  background: rgb(var(--v-theme-primary)) !important;
+  color: white !important;
+  border-color: rgb(var(--v-theme-primary)) !important;
+  box-shadow: 0 4px 10px rgba(var(--v-theme-primary), 0.3);
 }
 </style>

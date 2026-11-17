@@ -134,7 +134,10 @@ const selectedDoctorForModal = ref(null)
 onMounted(async () => {
     const idEspecialidad = props.especialidad?.id
     if (idEspecialidad) {
-        await store.fetchAsignacionesByEspecialidad(idEspecialidad)
+        await Promise.all([
+            store.fetchAsignacionesByEspecialidad(idEspecialidad),
+            store.fetchSuspensionesActivas(),
+        ])
         const idUsuario = authStore.user?.idUsuario
         if (idUsuario) {
             await doctoresStore.fetchUltimoDoctor(idUsuario, idEspecialidad)

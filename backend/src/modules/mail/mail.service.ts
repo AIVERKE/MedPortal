@@ -242,6 +242,84 @@ export class MailService {
     });
   }
 
+  async sendAppointmentDoctorChanged(
+    to: string,
+    ctx: AppointmentMailContext & {
+      doctorAnteriorNombre: string;
+      esTemporal?: boolean;
+      requiereReagendar?: boolean;
+    },
+  ): Promise<boolean> {
+    const notaExtra = ctx.requiereReagendar
+      ? `<p style="color:#e65100;font-weight:bold;">Nota: Esta cita quedó fuera del horario habitual del nuevo médico asignado, por lo que podría ser reagendada.</p>`
+      : '';
+    const tipoTexto = ctx.esTemporal
+      ? 'por cobertura temporal'
+      : 'por suspensión de turno';
+    return this.sendMail({
+      to,
+      subject: `Actualización de médico para tu cita — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Actualización de médico asignado',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te informamos que, ${tipoTexto}, tu cita originalmente programada con el/la <strong>Dr./Dra. ${this.esc(ctx.doctorAnteriorNombre)}</strong> será atendida por el/la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong>.</p>
+        <p><strong>Tu cita se mantiene para el mismo día y hora:</strong></p>
+        ${this.appointmentDetails(ctx)}
+        ${notaExtra}`,
+      ),
+      text: `Actualización de cita: Tu cita del ${ctx.fecha} a las ${ctx.hora} ahora será atendida por Dr./Dra. ${ctx.doctorNombre} en ${ctx.posta}.`,
+    });
+  }
+
+  async sendAppointmentCancelledByCollision(
+    to: string,
+    ctx: AppointmentMailContext & { motivo: string },
+  ): Promise<boolean> {
+    return this.sendMail({
+      to,
+      subject: `Cita cancelada por reorganización de agenda — ${ctx.fecha} ${ctx.hora}`,
+      html: this.wrapHtml(
+        'Cita cancelada',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Lamentamos informarte que tu cita del <strong>${this.esc(ctx.fecha)}</strong> a las <strong>${this.esc(ctx.hora)}</strong> con el/la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> tuvo que ser cancelada.</p>
+        <p><strong>Motivo:</strong> ${this.esc(ctx.motivo)}</p>
+        <p>Por favor, ingresa a <strong>MedPortal</strong> para agendar una nueva cita en el horario disponible de tu preferencia.</p>`,
+      ),
+      text: `Cita cancelada (${ctx.fecha} ${ctx.hora}): ${ctx.motivo}. Puedes agendar una nueva cita en MedPortal.`,
+    });
+  }
+
+  async sendDoctorAppointmentsMigratedNotice(
+    to: string,
+    ctx: {
+      doctorDestinoNombre: string;
+      doctorOrigenNombre: string;
+      cantidad: number;
+      esTemporal?: boolean;
+      fechaInicio?: string;
+      fechaFin?: string;
+      motivo?: string;
+    },
+  ): Promise<boolean> {
+    const titulo = ctx.esTemporal
+      ? 'Asignación de reemplazo temporal'
+      : 'Citas migradas a tu agenda';
+    const cuerpo = ctx.esTemporal
+      ? `<p>Estimado/a <strong>Dr./Dra. ${this.esc(ctx.doctorDestinoNombre)}</strong>,</p>
+        <p>Se te ha asignado como médico reemplazante del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorOrigenNombre)}</strong> del <strong>${this.esc(ctx.fechaInicio || '')}</strong> al <strong>${this.esc(ctx.fechaFin || '')}</strong>.</p>
+        ${ctx.motivo ? `<p><strong>Motivo:</strong> ${this.esc(ctx.motivo)}</p>` : ''}
+        <p>Se han trasladado <strong>${ctx.cantidad}</strong> cita(s) pendiente(s) a tu agenda para dicho período.</p>`
+      : `<p>Estimado/a <strong>Dr./Dra. ${this.esc(ctx.doctorDestinoNombre)}</strong>,</p>
+        <p>Te informamos que se han agregado <strong>${ctx.cantidad}</strong> cita(s) pendiente(s) a tu turno, provenientes del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorOrigenNombre)}</strong>.</p>
+        <p>Puedes revisarlas directamente en tu agenda semanal de MedPortal.</p>`;
+    return this.sendMail({
+      to,
+      subject: `${titulo} — MedPortal UMSA`,
+      html: this.wrapHtml(titulo, cuerpo),
+      text: `${titulo}: Se han agregado ${ctx.cantidad} cita(s) de Dr./Dra. ${ctx.doctorOrigenNombre} a tu agenda.`,
+    });
+  }
+
   async sendAppointmentShiftChangedPending(
     to: string,
     ctx: AppointmentMailContext,

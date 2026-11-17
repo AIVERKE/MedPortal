@@ -3,8 +3,11 @@ import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, MoreThanOrEqual, Repository } from 'typeorm';
 import { AsignacionDoctorConsultorio } from './entities/asignacion-doctor-consultorio.entity';
+import { SuspensionTurnoDoctor } from './entities/suspension-turno-doctor.entity';
 import { CreateAsignacionDoctorConsultorioDto } from './dto/create-asignacion-doctor-consultorio.dto';
 import { RotarConsultorioDto } from './dto/rotar-consultorio.dto';
+import { SuspenderTurnoDto } from './dto/suspender-turno.dto';
+import { SuspenderTemporalDto } from './dto/suspender-temporal.dto';
 import { Doctor } from './entities/doctor.entity';
 import { ConsultorioEspecialidad } from './entities/consultorio-especialidad.entity';
 import { EspecialidadMedica } from './entities/especialidad-medica.entity';
@@ -42,6 +45,8 @@ export class AsignacionDoctorConsultorioService {
     private readonly reservaPacienteRepository: Repository<ReservaPaciente>,
     @InjectRepository(ReservaPacienteCancelada)
     private readonly reservaCanceladaRepository: Repository<ReservaPacienteCancelada>,
+    @InjectRepository(SuspensionTurnoDoctor)
+    private readonly suspensionRepository: Repository<SuspensionTurnoDoctor>,
     private readonly dataSource: DataSource,
     private readonly notificationsService: NotificationsService,
     private readonly mailService: MailService,
@@ -697,6 +702,437 @@ export class AsignacionDoctorConsultorioService {
             `Error enviando recordatorio de inicio de turno (${asig.idAsignacionDoctoresConsultorio}) a ${email}: ${err}`,
           );
         }
+      }
+    }
+  }
+
+  async findAllSuspensionesActivas(): Promise<SuspensionTurnoDoctor[]> {
+    const hoyStr = formatLaPazDateKey(new Date());
+    return this.suspensionRepository.find({
+      where: {
+        activo: true,
+        fechaFin: MoreThanOrEqual(hoyStr as any),
+      },
+      relations: [
+        'asignacion',
+        'doctorTitular',
+        'doctorTitular.persona',
+        'doctorReemplazo',
+        'doctorReemplazo.persona',
+      ],
+      order: { fechaInicio: 'ASC' },
+    });
+  }
+
+  private async getReservasDelTurno(
+    asignacion: AsignacionDoctorConsultorio,
+    desdeFecha: string,
+    hastaFecha?: string,
+  ): Promise<ReservaPaciente[]> {
+    const diasTurno = this.extraerDias(asignacion.diasSemana);
+    const turnoInicio = this.toMinutes(this.normalizeHora(asignacion.horaInicio));
+    const turnoFin = this.toMinutes(this.normalizeHora(asignacion.horaFin));
+    const hoyStr = formatLaPazDateKey(new Date());
+    const ahora = new Date();
+    const ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
+
+    const reservasDoctor = await this.reservaPacienteRepository.find({
+      where: {
+        doctor: { idDoctor: asignacion.doctor.idDoctor },
+        estado: 'PENDIENTE',
+        fechaCita: MoreThanOrEqual(desdeFecha as any),
+      },
+      relations: [
+        'usuario',
+        'usuario.persona',
+        'especialidad',
+        'posta',
+        'doctor',
+        'doctor.persona',
+      ],
+      order: { fechaCita: 'ASC', horaInicioCita: 'ASC' },
+    });
+
+    return reservasDoctor.filter((r) => {
+      if (!r.fechaCita || !r.horaInicioCita || !r.horaFinCita) return false;
+      const fechaStr = normalizeDateStr(r.fechaCita);
+      if (!fechaStr) return false;
+      if (hastaFecha && fechaStr > hastaFecha) return false;
+
+      if (fechaStr === hoyStr) {
+        const iniHoy = this.toMinutes(this.normalizeHora(r.horaInicioCita));
+        if (iniHoy <= ahoraMin) return false;
+      }
+
+      const dia = this.diaSemanaDeFecha(fechaStr);
+      const ini = this.toMinutes(this.normalizeHora(r.horaInicioCita));
+      const fin = this.toMinutes(this.normalizeHora(r.horaFinCita));
+      const enDias = !diasTurno.length || diasTurno.includes(dia);
+      const enHoras = ini >= turnoInicio && fin <= turnoFin;
+      return enDias && enHoras;
+    });
+  }
+
+  private citaEncajaEnAsignaciones(
+    reserva: ReservaPaciente,
+    asignaciones: AsignacionDoctorConsultorio[],
+  ): boolean {
+    if (!asignaciones.length || !reserva.fechaCita || !reserva.horaInicioCita || !reserva.horaFinCita) {
+      return false;
+    }
+    const fechaStr = normalizeDateStr(reserva.fechaCita);
+    const dia = this.diaSemanaDeFecha(fechaStr);
+    const ini = this.toMinutes(this.normalizeHora(reserva.horaInicioCita));
+    const fin = this.toMinutes(this.normalizeHora(reserva.horaFinCita));
+
+    return asignaciones.some((asig) => {
+      const dias = this.extraerDias(asig.diasSemana);
+      const tIni = this.toMinutes(this.normalizeHora(asig.horaInicio));
+      const tFin = this.toMinutes(this.normalizeHora(asig.horaFin));
+      const enDias = !dias.length || dias.includes(dia);
+      const enHoras = ini >= tIni && fin <= tFin;
+      return enDias && enHoras;
+    });
+  }
+
+  /**
+   * Suspender Turno (definitivo):
+   * - Desactiva el turno del doctor titular (activo = false).
+   * - No crea un turno nuevo al doctor destino.
+   * - Migra las citas pendientes al doctor destino conservando día y hora.
+   * - Si existe choque de horario con otra cita del doctor destino, la cita entrante se cancela y se notifica por correo.
+   * - Si no choca pero cae fuera del horario habitual del doctor destino, se marca con motivoReagendacion ("REAGENDAR").
+   * - Notifica al doctor destino la cantidad de citas migradas.
+   */
+  async suspenderTurno(id: number, dto: SuspenderTurnoDto) {
+    const asignacion = await this.asignacionRepository.findOne({
+      where: { idAsignacionDoctoresConsultorio: id },
+      relations: [
+        'doctor',
+        'doctor.persona',
+        'consultorio',
+        'consultorio.posta',
+        'especialidad',
+      ],
+    });
+    if (!asignacion) {
+      throw new NotFoundException(`Asignación con ID ${id} no encontrada`);
+    }
+
+    const doctorDestino = await this.doctorRepository.findOne({
+      where: { idDoctor: dto.idDoctorDestino },
+      relations: ['persona', 'especialidad'],
+    });
+    if (!doctorDestino) {
+      throw new NotFoundException(
+        `Doctor destino con ID ${dto.idDoctorDestino} no encontrado`,
+      );
+    }
+
+    const asignacionesDestino = await this.asignacionRepository.find({
+      where: {
+        doctor: { idDoctor: doctorDestino.idDoctor },
+        activo: true,
+      },
+    });
+
+    const hoyStr = formatLaPazDateKey(new Date());
+    const citasTurno = await this.getReservasDelTurno(asignacion, hoyStr);
+
+    const reservasDestinoExistentes = await this.reservaPacienteRepository.find({
+      where: {
+        doctor: { idDoctor: doctorDestino.idDoctor },
+        estado: In([...ESTADOS_OCUPAN_AGENDA]),
+        fechaCita: MoreThanOrEqual(hoyStr as any),
+      },
+    });
+
+    const ocupadosDestino = new Set(
+      reservasDestinoExistentes.map(
+        (rd) =>
+          `${normalizeDateStr(rd.fechaCita)}|${this.normalizeHora(rd.horaInicioCita)}`,
+      ),
+    );
+
+    const citasMigradas: Array<{
+      reserva: ReservaPaciente;
+      requiereReagendar: boolean;
+    }> = [];
+    const citasCanceladas: ReservaPaciente[] = [];
+
+    await this.dataSource.transaction(async (manager) => {
+      asignacion.activo = false;
+      await manager.save(AsignacionDoctorConsultorio, asignacion);
+
+      for (const r of citasTurno) {
+        const key = `${normalizeDateStr(r.fechaCita)}|${this.normalizeHora(r.horaInicioCita)}`;
+        if (ocupadosDestino.has(key)) {
+          const cancelada = manager.create(ReservaPacienteCancelada, {
+            usuario: r.usuario,
+            especialidad: r.especialidad,
+            posta: r.posta,
+            doctor: r.doctor,
+            fechaCita: r.fechaCita,
+            horaInicioCita: r.horaInicioCita,
+            horaFinCita: r.horaFinCita,
+            fechaSolicitud: r.fechaSolicitud,
+            fechaCancelacionCita: new Date(),
+            motivoCancelacion:
+              'Cita cancelada por choque de horario tras suspensión de turno del médico original.',
+            observaciones: r.observaciones,
+            estado: 'CANCELADA',
+          });
+          await manager.save(ReservaPacienteCancelada, cancelada);
+          await this.notificationsService.detachReservaReferences(
+            r.idReservaPaciente,
+          );
+          await manager.delete(ReservaPaciente, {
+            idReservaPaciente: r.idReservaPaciente,
+          });
+          citasCanceladas.push(r);
+        } else {
+          ocupadosDestino.add(key);
+          const encaja = this.citaEncajaEnAsignaciones(r, asignacionesDestino);
+          if (!encaja) {
+            r.motivoReagendacion =
+              'Cita migrada por suspensión de turno; se encuentra fuera del horario habitual del nuevo médico (REAGENDAR).';
+          }
+          r.doctor = doctorDestino;
+          const saved = await manager.save(ReservaPaciente, r);
+          citasMigradas.push({ reserva: saved, requiereReagendar: !encaja });
+        }
+      }
+    });
+
+    const nombreOrigen = getPersonaFullName(asignacion.doctor?.persona) || 'Médico';
+    const nombreDestino = getPersonaFullName(doctorDestino.persona) || 'Médico';
+
+    void this.notificarSuspension(
+      nombreOrigen,
+      nombreDestino,
+      doctorDestino,
+      citasMigradas,
+      citasCanceladas,
+      false,
+    );
+
+    return {
+      message: 'Turno suspendido y reservas procesadas correctamente',
+      turnoSuspendidoId: asignacion.idAsignacionDoctoresConsultorio,
+      citasMigradas: citasMigradas.length,
+      citasCanceladas: citasCanceladas.length,
+    };
+  }
+
+  /**
+   * Suspender Temporalmente:
+   * - Registra la suspensión en `suspensiones_turno_doctor`.
+   * - Reasigna las citas pendientes dentro de [fechaInicio, fechaFin] al doctor reemplazante.
+   * - Si hay choque con otra cita del reemplazante, cancela la entrante y notifica por correo.
+   * - Las citas posteriores a fechaFin permanecen con el médico titular.
+   */
+  async suspenderTemporalmente(id: number, dto: SuspenderTemporalDto) {
+    const asignacion = await this.asignacionRepository.findOne({
+      where: { idAsignacionDoctoresConsultorio: id },
+      relations: [
+        'doctor',
+        'doctor.persona',
+        'consultorio',
+        'consultorio.posta',
+        'especialidad',
+      ],
+    });
+    if (!asignacion) {
+      throw new NotFoundException(`Asignación con ID ${id} no encontrada`);
+    }
+
+    const doctorReemplazo = await this.doctorRepository.findOne({
+      where: { idDoctor: dto.idDoctorReemplazo },
+      relations: ['persona', 'especialidad'],
+    });
+    if (!doctorReemplazo) {
+      throw new NotFoundException(
+        `Doctor reemplazante con ID ${dto.idDoctorReemplazo} no encontrado`,
+      );
+    }
+
+    const fechaInicioStr = dto.fechaInicio.slice(0, 10);
+    const fechaFinStr = dto.fechaFin.slice(0, 10);
+
+    const citasEnRango = await this.getReservasDelTurno(
+      asignacion,
+      fechaInicioStr,
+      fechaFinStr,
+    );
+
+    const reservasReemplazoExistentes =
+      await this.reservaPacienteRepository.find({
+        where: {
+          doctor: { idDoctor: doctorReemplazo.idDoctor },
+          estado: In([...ESTADOS_OCUPAN_AGENDA]),
+          fechaCita: MoreThanOrEqual(fechaInicioStr as any),
+        },
+      });
+
+    const ocupadosReemplazo = new Set(
+      reservasReemplazoExistentes.map(
+        (rd) =>
+          `${normalizeDateStr(rd.fechaCita)}|${this.normalizeHora(rd.horaInicioCita)}`,
+      ),
+    );
+
+    const citasMigradas: Array<{
+      reserva: ReservaPaciente;
+      requiereReagendar: boolean;
+    }> = [];
+    const citasCanceladas: ReservaPaciente[] = [];
+    let suspensionGuardada: SuspensionTurnoDoctor;
+
+    await this.dataSource.transaction(async (manager) => {
+      const nuevaSuspension = manager.create(SuspensionTurnoDoctor, {
+        asignacion,
+        doctorTitular: asignacion.doctor,
+        doctorReemplazo,
+        fechaInicio: fechaInicioStr,
+        fechaFin: fechaFinStr,
+        motivo: dto.motivo?.trim() || null,
+        activo: true,
+      });
+      suspensionGuardada = await manager.save(
+        SuspensionTurnoDoctor,
+        nuevaSuspension,
+      );
+
+      for (const r of citasEnRango) {
+        const key = `${normalizeDateStr(r.fechaCita)}|${this.normalizeHora(r.horaInicioCita)}`;
+        if (ocupadosReemplazo.has(key)) {
+          const cancelada = manager.create(ReservaPacienteCancelada, {
+            usuario: r.usuario,
+            especialidad: r.especialidad,
+            posta: r.posta,
+            doctor: r.doctor,
+            fechaCita: r.fechaCita,
+            horaInicioCita: r.horaInicioCita,
+            horaFinCita: r.horaFinCita,
+            fechaSolicitud: r.fechaSolicitud,
+            fechaCancelacionCita: new Date(),
+            motivoCancelacion:
+              'Cita cancelada por choque de horario con el médico reemplazante durante suspensión temporal.',
+            observaciones: r.observaciones,
+            estado: 'CANCELADA',
+          });
+          await manager.save(ReservaPacienteCancelada, cancelada);
+          await this.notificationsService.detachReservaReferences(
+            r.idReservaPaciente,
+          );
+          await manager.delete(ReservaPaciente, {
+            idReservaPaciente: r.idReservaPaciente,
+          });
+          citasCanceladas.push(r);
+        } else {
+          ocupadosReemplazo.add(key);
+          r.doctor = doctorReemplazo;
+          const saved = await manager.save(ReservaPaciente, r);
+          citasMigradas.push({ reserva: saved, requiereReagendar: false });
+        }
+      }
+    });
+
+    const nombreOrigen = getPersonaFullName(asignacion.doctor?.persona) || 'Médico';
+    const nombreDestino = getPersonaFullName(doctorReemplazo.persona) || 'Médico';
+
+    void this.notificarSuspension(
+      nombreOrigen,
+      nombreDestino,
+      doctorReemplazo,
+      citasMigradas,
+      citasCanceladas,
+      true,
+      fechaInicioStr,
+      fechaFinStr,
+      dto.motivo,
+    );
+
+    return {
+      message: 'Suspensión temporal registrada correctamente',
+      suspension: suspensionGuardada!,
+      citasReasignadas: citasMigradas.length,
+      citasCanceladas: citasCanceladas.length,
+    };
+  }
+
+  private async notificarSuspension(
+    nombreOrigen: string,
+    nombreDestino: string,
+    doctorDestino: Doctor,
+    citasMigradas: Array<{
+      reserva: ReservaPaciente;
+      requiereReagendar: boolean;
+    }>,
+    citasCanceladas: ReservaPaciente[],
+    esTemporal: boolean,
+    fechaInicio?: string,
+    fechaFin?: string,
+    motivo?: string,
+  ): Promise<void> {
+    for (const item of citasMigradas) {
+      const r = item.reserva;
+      const email = r.usuario?.persona?.email?.trim();
+      if (!email) continue;
+      try {
+        await this.mailService.sendAppointmentDoctorChanged(email, {
+          pacienteNombre: getPersonaFullName(r.usuario?.persona) || 'Paciente',
+          doctorNombre: nombreDestino,
+          doctorAnteriorNombre: nombreOrigen,
+          especialidad: r.especialidad?.nombre || 'Consulta médica',
+          posta: r.posta?.nombre || 'Posta médica',
+          fecha: formatDisplayDate(r.fechaCita),
+          hora: `${formatTimeShort(r.horaInicioCita)} - ${formatTimeShort(r.horaFinCita)}`,
+          esTemporal,
+          requiereReagendar: item.requiereReagendar,
+        });
+      } catch (err) {
+        this.logger.warn(`Error enviando correo de cambio de médico a ${email}: ${err}`);
+      }
+    }
+
+    for (const r of citasCanceladas) {
+      const email = r.usuario?.persona?.email?.trim();
+      if (!email) continue;
+      try {
+        await this.mailService.sendAppointmentCancelledByCollision(email, {
+          pacienteNombre: getPersonaFullName(r.usuario?.persona) || 'Paciente',
+          doctorNombre: nombreOrigen,
+          especialidad: r.especialidad?.nombre || 'Consulta médica',
+          posta: r.posta?.nombre || 'Posta médica',
+          fecha: formatDisplayDate(r.fechaCita),
+          hora: `${formatTimeShort(r.horaInicioCita)} - ${formatTimeShort(r.horaFinCita)}`,
+          motivo: esTemporal
+            ? 'Choque de horario con el médico reemplazante durante una suspensión temporal del turno.'
+            : 'Choque de horario al migrar las citas tras la suspensión del turno del médico original.',
+        });
+      } catch (err) {
+        this.logger.warn(`Error enviando correo de cancelación por choque a ${email}: ${err}`);
+      }
+    }
+
+    const emailDocDestino = doctorDestino.persona?.email?.trim();
+    if (emailDocDestino) {
+      try {
+        await this.mailService.sendDoctorAppointmentsMigratedNotice(
+          emailDocDestino,
+          {
+            doctorDestinoNombre: nombreDestino,
+            doctorOrigenNombre: nombreOrigen,
+            cantidad: citasMigradas.length,
+            esTemporal,
+            fechaInicio: fechaInicio ? formatDisplayDate(fechaInicio) : undefined,
+            fechaFin: fechaFin ? formatDisplayDate(fechaFin) : undefined,
+            motivo,
+          },
+        );
+      } catch (err) {
+        this.logger.warn(`Error enviando correo al doctor destino ${emailDocDestino}: ${err}`);
       }
     }
   }

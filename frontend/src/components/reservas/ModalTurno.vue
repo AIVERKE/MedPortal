@@ -84,6 +84,17 @@
                                             {{ asig.horaInicio.substring(0, 5) }} - {{ asig.horaFin.substring(0, 5) }}
                                         </div>
 
+                                        <v-alert
+                                            v-if="suspensionDeTurno(asig)"
+                                            type="warning"
+                                            variant="tonal"
+                                            density="compact"
+                                            rounded="lg"
+                                            class="mt-3 text-left text-caption"
+                                        >
+                                            <strong>Cobertura temporal:</strong> Del <strong>{{ String(suspensionDeTurno(asig).fechaInicio).slice(0, 10) }}</strong> al <strong>{{ String(suspensionDeTurno(asig).fechaFin).slice(0, 10) }}</strong>, este horario será atendido por el/la <strong>Dr./Dra. {{ nombreReemplazo(suspensionDeTurno(asig)) }}</strong> en reemplazo temporal del médico titular. Puedes reservar con normalidad.
+                                        </v-alert>
+
                                         <v-icon v-if="isSelected" color="primary" size="24"
                                             class="selection-check">mdi-check-circle</v-icon>
                                     </v-card>
@@ -123,6 +134,24 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
+import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio'
+
+const asignacionStore = useAsignacionDoctoresStore()
+
+const suspensionDeTurno = (asig) => {
+    if (!asig?.id) return null
+    return (asignacionStore.suspensionesActivas || []).find(
+        (s) =>
+            s.activo !== false &&
+            Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(asig.id),
+    ) || null
+}
+
+const nombreReemplazo = (susp) => {
+    const p = susp?.doctorReemplazo?.persona
+    if (!p) return 'Médico asignado'
+    return `${p.nombres || ''} ${p.primerApellido || ''}`.trim()
+}
 
 const props = defineProps({
     modelValue: Boolean,

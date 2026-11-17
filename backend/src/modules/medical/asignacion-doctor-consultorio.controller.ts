@@ -21,6 +21,8 @@ import { AsignacionDoctorConsultorioService } from './asignacion-doctor-consulto
 import { CreateAsignacionDoctorConsultorioDto } from './dto/create-asignacion-doctor-consultorio.dto';
 import { PrevisualizarImpactoTurnoDto } from './dto/previsualizar-impacto-turno.dto';
 import { RotarConsultorioDto } from './dto/rotar-consultorio.dto';
+import { SuspenderTurnoDto } from './dto/suspender-turno.dto';
+import { SuspenderTemporalDto } from './dto/suspender-temporal.dto';
 
 @ApiTags('Asignación Doctores Consultorio')
 @ApiBearerAuth()
@@ -78,6 +80,44 @@ export class AsignacionDoctorConsultorioController {
     @Body() dto: RotarConsultorioDto,
   ) {
     return this.asignacionService.rotarConsultorio(id, dto);
+  }
+
+  @ApiOperation({ summary: 'Obtener suspensiones temporales activas' })
+  @ApiResponse({ status: 200, description: 'Lista de suspensiones activas.' })
+  @Get('suspensiones-activas')
+  findAllSuspensionesActivas() {
+    return this.asignacionService.findAllSuspensionesActivas();
+  }
+
+  @ApiOperation({
+    summary:
+      'Suspender turno definitivamente y migrar citas pendientes a otro médico',
+  })
+  @ApiResponse({ status: 200, description: 'Turno suspendido exitosamente.' })
+  @Post(':id/suspender')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  suspenderTurno(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SuspenderTurnoDto,
+  ) {
+    return this.asignacionService.suspenderTurno(id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Suspender turno temporalmente asignando un médico reemplazante en un rango de fechas',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Suspensión temporal registrada exitosamente.',
+  })
+  @Post(':id/suspender-temporal')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  suspenderTemporalmente(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SuspenderTemporalDto,
+  ) {
+    return this.asignacionService.suspenderTemporalmente(id, dto);
   }
 
   @ApiOperation({ summary: 'Obtener asignación por ID' })
