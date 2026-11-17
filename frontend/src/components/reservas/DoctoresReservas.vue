@@ -91,8 +91,19 @@
 
                                 <div class="flex-grow-1">
                                     <h3 class="text-h6 font-weight-bold text-grey-darken-4">{{ doctor.nombre }}</h3>
-                                    <p class="text-primary text-subtitle-2 font-weight-bold">{{ doctor.especialidad }}
+                                    <p class="text-primary text-subtitle-2 font-weight-bold mb-2">{{ doctor.especialidad }}
                                     </p>
+
+                                    <v-chip
+                                        v-if="getChipSuspensionDoctor(doctor)"
+                                        color="warning"
+                                        variant="tonal"
+                                        size="small"
+                                        class="font-weight-bold mb-2"
+                                        prepend-icon="mdi-calendar-clock"
+                                    >
+                                        {{ getChipSuspensionDoctor(doctor) }}
+                                    </v-chip>
 
                                     <v-btn :color="doctor.disponible ? 'primary' : 'grey'" block rounded="lg"
                                         class="text-none font-weight-bold mt-2"
@@ -260,6 +271,40 @@ const buildDoctorWithAsignaciones = (doctor) => {
         posta: postaRef?.nombre || doctor.posta,
         idPosta: postaRef?.idPosta ?? postaRef?.idPostaMedica ?? doctor.idPosta,
     }
+}
+
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+
+const formatDiaMesCorto = (fechaStr) => {
+    if (!fechaStr) return ''
+    const clean = String(fechaStr).slice(0, 10)
+    const parts = clean.split('-').map(Number)
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return clean
+    const mes = MESES_CORTOS[parts[1] - 1] || ''
+    return `${String(parts[2]).padStart(2, '0')} ${mes}`
+}
+
+const getChipSuspensionDoctor = (doctor) => {
+    const asigs = doctor?.asignaciones || []
+    if (!asigs.length) return null
+    const suspensiones = store.suspensionesActivas || []
+    if (!suspensiones.length) return null
+
+    const suspendidas = asigs
+        .map((a) =>
+            suspensiones.find(
+                (s) =>
+                    s.activo !== false &&
+                    Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(a.id),
+            ),
+        )
+        .filter(Boolean)
+
+    if (!suspendidas.length) return null
+    if (asigs.length === 1) {
+        return `Citas suspendidas temporalmente hasta ${formatDiaMesCorto(suspendidas[0].fechaFin)}`
+    }
+    return `${suspendidas.length} turno(s) suspendido(s)`
 }
 
 const selectDoctor = (doctor) => {

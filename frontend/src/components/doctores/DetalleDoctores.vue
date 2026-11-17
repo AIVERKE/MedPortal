@@ -78,16 +78,21 @@
                     <v-expansion-panels v-if="misAsignaciones.length > 0" flat v-model="selectedAsignacionId"
                         class="ga-3">
                         <v-expansion-panel v-for="asig in misAsignaciones" :key="asig.id" :value="asig.id"
-                            :bg-color="obtenerConflictoTurno(asig) ? 'amber-lighten-5' : 'grey-lighten-4'"
+                            :bg-color="(obtenerConflictoTurno(asig) || obtenerSuspensionActivaTurno(asig)) ? 'amber-lighten-5' : 'grey-lighten-4'"
                             border rounded="xl" elevation="0"
-                            :style="obtenerConflictoTurno(asig) ? 'border: 2px solid #f59e0b !important;' : ''">
+                            :style="(obtenerConflictoTurno(asig) || obtenerSuspensionActivaTurno(asig)) ? 'border: 2px solid #f59e0b !important;' : ''">
                             <v-expansion-panel-title class="py-4">
                                 <div class="d-flex flex-column ga-1 flex-grow-1">
-                                    <div class="d-flex align-center ga-2">
+                                    <div class="d-flex align-center flex-wrap ga-2">
                                         <span class="text-body-2 font-weight-black"
-                                            :class="obtenerConflictoTurno(asig) ? 'text-amber-900' : 'text-primary'">
+                                            :class="(obtenerConflictoTurno(asig) || obtenerSuspensionActivaTurno(asig)) ? 'text-amber-900' : 'text-primary'">
                                             {{ asig.turno }}
                                         </span>
+                                        <v-chip v-if="obtenerSuspensionActivaTurno(asig)" size="x-small" color="warning"
+                                            variant="flat" class="font-weight-black">
+                                            <v-icon start size="12">mdi-calendar-clock</v-icon>
+                                            Suspendido temporalmente hasta {{ formatDiaMesCorto(obtenerSuspensionActivaTurno(asig).fechaFin) }}
+                                        </v-chip>
                                         <v-chip v-if="obtenerConflictoTurno(asig)" size="x-small" color="warning"
                                             variant="flat" class="font-weight-black">
                                             <v-icon start size="12">mdi-alert</v-icon>
@@ -642,6 +647,25 @@ const misAsignaciones = computed(() => {
     );
 });
 
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+const formatDiaMesCorto = (fechaStr) => {
+    if (!fechaStr) return '';
+    const clean = String(fechaStr).slice(0, 10);
+    const parts = clean.split('-').map(Number);
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return clean;
+    return `${String(parts[2]).padStart(2, '0')} ${MESES_CORTOS[parts[1] - 1] || ''}`;
+};
+
+const obtenerSuspensionActivaTurno = (asig) => {
+    if (!asig?.id) return null;
+    return (asignacionStore.suspensionesActivas || []).find(
+        (s) =>
+            s.activo !== false &&
+            Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(asig.id),
+    ) || null;
+};
+
 const obtenerConflictoTurno = (asig) => {
     if (!asig || !asig.idConsultorio || asig.activo === false) return null;
     const horaIni = String(asig.horaInicio || '').slice(0, 5);
@@ -690,6 +714,9 @@ watch(() => props.doctor?.id, async (newVal) => {
 
     if (newVal) {
         try {
+            if (!asignacionStore.suspensionesActivas.length) {
+                void asignacionStore.fetchSuspensionesActivas();
+            }
             const doc = await doctoresStore.fetchDoctorById(newVal);
             if (doc) {
                 rawDoctor.value = doc;

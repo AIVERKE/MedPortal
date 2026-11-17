@@ -84,16 +84,20 @@
                                             {{ asig.horaInicio.substring(0, 5) }} - {{ asig.horaFin.substring(0, 5) }}
                                         </div>
 
-                                        <v-alert
-                                            v-if="suspensionDeTurno(asig)"
-                                            type="warning"
-                                            variant="tonal"
-                                            density="compact"
-                                            rounded="lg"
-                                            class="mt-3 text-left text-caption"
-                                        >
-                                            <strong>Cobertura temporal:</strong> Del <strong>{{ String(suspensionDeTurno(asig).fechaInicio).slice(0, 10) }}</strong> al <strong>{{ String(suspensionDeTurno(asig).fechaFin).slice(0, 10) }}</strong>, este horario será atendido por el/la <strong>Dr./Dra. {{ nombreReemplazo(suspensionDeTurno(asig)) }}</strong> en reemplazo temporal del médico titular. Puedes reservar con normalidad.
-                                        </v-alert>
+                                        <div v-if="suspensionDeTurno(asig)" class="mt-3">
+                                            <v-chip
+                                                color="warning"
+                                                variant="tonal"
+                                                size="small"
+                                                class="font-weight-bold"
+                                                prepend-icon="mdi-calendar-clock"
+                                            >
+                                                Suspendido hasta {{ formatDiaMesCorto(suspensionDeTurno(asig).fechaFin) }}
+                                            </v-chip>
+                                            <div class="text-caption text-amber-darken-4 mt-1">
+                                                Solo podrás reservar citas para fechas posteriores.
+                                            </div>
+                                        </div>
 
                                         <v-icon v-if="isSelected" color="primary" size="24"
                                             class="selection-check">mdi-check-circle</v-icon>
@@ -147,10 +151,14 @@ const suspensionDeTurno = (asig) => {
     ) || null
 }
 
-const nombreReemplazo = (susp) => {
-    const p = susp?.doctorReemplazo?.persona
-    if (!p) return 'Médico asignado'
-    return `${p.nombres || ''} ${p.primerApellido || ''}`.trim()
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+
+const formatDiaMesCorto = (fechaStr) => {
+    if (!fechaStr) return ''
+    const clean = String(fechaStr).slice(0, 10)
+    const parts = clean.split('-').map(Number)
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return clean
+    return `${String(parts[2]).padStart(2, '0')} ${MESES_CORTOS[parts[1] - 1] || ''}`
 }
 
 const props = defineProps({

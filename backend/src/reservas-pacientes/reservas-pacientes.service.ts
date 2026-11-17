@@ -30,6 +30,7 @@ import { Usuario } from '../modules/users/entities/usuario.entity';
 import { DoctoresService } from '../doctores/doctores.service';
 import { NotificationsService } from '../modules/notifications/notifications.service';
 import { AsignacionDoctorConsultorio } from '../modules/medical/entities/asignacion-doctor-consultorio.entity';
+import { SuspensionTurnoDoctor } from '../modules/medical/entities/suspension-turno-doctor.entity';
 import { BloqueosHorarioService } from '../bloqueos-horario/bloqueos-horario.service';
 
 /** Estados que siguen ocupando cupo (solape / exclusion constraint). */
@@ -723,6 +724,42 @@ export class ReservasPacientesService {
     if (!turnosEnHorario.length) {
       throw new BadRequestException(
         'La cita está fuera de los turnos habilitados del doctor para ese día.',
+      );
+    }
+
+    // Verificar si los turnos que cubren este horario están suspendidos temporalmente en esa fecha
+    const suspensionRepo =
+      this.asignacionDoctorConsultorioRepository.manager.getRepository(
+        SuspensionTurnoDoctor,
+      );
+    const fechaCitaStr = String(fechaCita).slice(0, 10);
+    const suspensionesDoctor = await suspensionRepo.find({
+      where: {
+        doctorTitular: { idDoctor },
+        activo: true,
+      },
+      relations: ['asignacion'],
+    });
+    const turnosNoSuspendidos = turnosEnHorario.filter((t) => {
+      const susp = suspensionesDoctor.find(
+        (s) =>
+          Number(s.asignacion?.idAsignacionDoctoresConsultorio) ===
+            Number(t.idAsignacionDoctoresConsultorio) &&
+          String(s.fechaInicio).slice(0, 10) <= fechaCitaStr &&
+          fechaCitaStr <= String(s.fechaFin).slice(0, 10),
+      );
+      return !susp;
+    });
+    if (!turnosNoSuspendidos.length) {
+      const suspEjemplo = suspensionesDoctor.find((s) =>
+        turnosEnHorario.some(
+          (t) =>
+            Number(s.asignacion?.idAsignacionDoctoresConsultorio) ===
+            Number(t.idAsignacionDoctoresConsultorio),
+        ),
+      );
+      throw new BadRequestException(
+        `Las citas para este turno están suspendidas temporalmente${suspEjemplo?.fechaFin ? ` hasta el ${String(suspEjemplo.fechaFin).slice(0, 10)}` : ''}.`,
       );
     }
 

@@ -16,6 +16,7 @@ import CalendarioMobileSemana from '@/components/calendario/CalendarioMobileSema
 import { alignSlotMaxToCompleteIntervals } from '@/utils/slotTime'
 import { usePoliticaReservas } from '@/composables/usePoliticaReservas'
 import { useBloqueosHorarioStore } from '@/stores/bloqueosHorario'
+import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio'
 import { ESTADOS_OCUPAN_AGENDA } from '@/utils/reservaConflicts'
 
 /* =========================
@@ -105,6 +106,9 @@ onMounted(async () => {
     postasStore.postas.length === 0 ? postasStore.fetchPostas() : Promise.resolve(),
     configStore.fetchConfig(),
     feriadosStore.fetchFeriados(),
+    asignacionStore.suspensionesActivas.length === 0
+      ? asignacionStore.fetchSuspensionesActivas()
+      : Promise.resolve(),
   ])
 
   const desde = minReservationDate.value
@@ -133,6 +137,41 @@ const {
   sumarDiasHabiles,
   esDiaHabilParaAnticipacion: esDiaHabilitadoYNoFeriado,
 } = usePoliticaReservas(configStore, feriadosStore, diasHabilitadosIndices)
+
+const asignacionStore = useAsignacionDoctoresStore()
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+const formatDiaMesCorto = (fechaStr) => {
+  if (!fechaStr) return ''
+  const clean = String(fechaStr).slice(0, 10)
+  const parts = clean.split('-').map(Number)
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return clean
+  return `${String(parts[2]).padStart(2, '0')} ${MESES_CORTOS[parts[1] - 1] || ''}`
+}
+
+const suspensionActivaTurno = computed(() => {
+  const idAsig = props.doctor?.asignacion?.id
+  if (!idAsig) return null
+  return (asignacionStore.suspensionesActivas || []).find(
+    (s) =>
+      s.activo !== false &&
+      Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(idAsig),
+  ) || null
+})
+
+const esFechaSuspendidaTemporalmente = (date) => {
+  const susp = suspensionActivaTurno.value
+  if (!susp) return false
+  const fStr = getLocalDateString(date)
+  const fIni = String(susp.fechaInicio || '').slice(0, 10)
+  const fFin = String(susp.fechaFin || '').slice(0, 10)
+  return Boolean(fIni && fFin && fStr >= fIni && fStr <= fFin)
+}
+
+const esDiaDisponibleReservar = (date) => {
+  if (!esDiaHabilitadoYNoFeriado(date)) return false
+  if (esFechaSuspendidaTemporalmente(date)) return false
+  return true
+}
 
 // Helper para obtener string YYYY-MM-DD en hora local
 const getLocalDateString = (date) => {
@@ -197,7 +236,7 @@ const diasSemanaMobile = computed(() => {
     const d = new Date(mobileWeekStart.value)
     d.setDate(d.getDate() + i)
     if (d < min || d > max) continue
-    if (esDiaHabilitadoYNoFeriado(d)) {
+    if (esDiaDisponibleReservar(d)) {
       dias.push(new Date(d))
     }
   }
@@ -388,7 +427,7 @@ const slotMaxTime = computed(() =>
 const handleDateClick = (info) => {
   const start = info.date
 
-  if (!esDiaHabilitadoYNoFeriado(start)) {
+  if (!esDiaDisponibleReservar(start)) {
     return
   }
 
@@ -510,7 +549,7 @@ const calendarOptions = computed(() => ({
     const normalizedMax = new Date(maxReservationDate.value)
     normalizedMax.setHours(0, 0, 0, 0)
 
-    if (!esDiaHabilitadoYNoFeriado(normalizedDate)) {
+    if (!esDiaDisponibleReservar(normalizedDate)) {
       return ['day-blocked']
     }
 
@@ -529,7 +568,7 @@ const calendarOptions = computed(() => ({
     const normalizedMax = new Date(maxReservationDate.value)
     normalizedMax.setHours(0, 0, 0, 0)
 
-    if (!esDiaHabilitadoYNoFeriado(normalizedDate)) {
+    if (!esDiaDisponibleReservar(normalizedDate)) {
       return ['header-blocked']
     }
 
@@ -642,6 +681,25 @@ const refreshData = async () => {
         >
           {{ telefonoContactoPublico }}
         </v-btn>
+      </div>
+    </v-alert>
+
+    <v-alert
+      v-if="suspensionActivaTurno"
+      type="warning"
+      variant="tonal"
+      rounded="xl"
+      class="mb-4"
+      border="start"
+    >
+      <template #prepend>
+        <v-icon color="warning" size="24">mdi-calendar-clock</v-icon>
+      </template>
+      <div class="text-subtitle-2 font-weight-bold mb-1">
+        Citas suspendidas temporalmente hasta el {{ formatDiaMesCorto(suspensionActivaTurno.fechaFin) }}
+      </div>
+      <div class="text-body-2">
+        Este turno se encuentra temporalmente suspendido del {{ formatDiaMesCorto(suspensionActivaTurno.fechaInicio) }} al {{ formatDiaMesCorto(suspensionActivaTurno.fechaFin) }}. Solo podrás seleccionar días posteriores a esa fecha.
       </div>
     </v-alert>
 
