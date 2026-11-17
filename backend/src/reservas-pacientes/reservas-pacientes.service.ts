@@ -14,6 +14,7 @@ import {
   In,
   DataSource,
   EntityManager,
+  MoreThanOrEqual,
 } from 'typeorm';
 import { ReservaPaciente } from '../modules/appointments/entities/reserva-paciente.entity';
 import { ReservaPacienteCancelada } from '../modules/appointments/entities/reserva-paciente-canceladas.entity';
@@ -32,6 +33,9 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 import { AsignacionDoctorConsultorio } from '../modules/medical/entities/asignacion-doctor-consultorio.entity';
 import { SuspensionTurnoDoctor } from '../modules/medical/entities/suspension-turno-doctor.entity';
 import { BloqueosHorarioService } from '../bloqueos-horario/bloqueos-horario.service';
+import { Derivacion } from '../modules/medical/entities/derivacion.entity';
+
+const DIAS_VIGENCIA_DERIVACION = 30;
 
 /** Estados que siguen ocupando cupo (solape / exclusion constraint). */
 const ESTADOS_OCUPAN_AGENDA = ['PENDIENTE', 'PRESENTE', 'ATRASO'] as const;
@@ -193,6 +197,26 @@ export class ReservasPacientesService {
           manager,
         );
 
+        const fechaLimiteDerivacion = new Date(
+          Date.now() - DIAS_VIGENCIA_DERIVACION * 24 * 60 * 60 * 1000,
+        );
+        const derivacionRepo = manager.getRepository(Derivacion);
+        const derivacionVigente = await derivacionRepo.findOne({
+          where: {
+            idUsuario,
+            idEspecialidad: especialidad.idEspecialidadMedica,
+            estado: 'PENDIENTE',
+            fechaEmision: MoreThanOrEqual(fechaLimiteDerivacion),
+          },
+          order: { fechaEmision: 'ASC' },
+        });
+
+        if (especialidad.visible && !omitirPoliticaReservas && !derivacionVigente) {
+          throw new BadRequestException(
+            'Esta especialidad requiere una derivación médica vigente para poder reservar.',
+          );
+        }
+
         const newReserva = manager.create(ReservaPaciente, {
           ...data,
           horaInicioCita: horaInicioNormalizada,
@@ -205,7 +229,15 @@ export class ReservasPacientesService {
           estado: 'PENDIENTE',
         });
 
-        return manager.save(ReservaPaciente, newReserva);
+        const saved = await manager.save(ReservaPaciente, newReserva);
+
+        if (derivacionVigente) {
+          derivacionVigente.estado = 'UTILIZADA';
+          derivacionVigente.idReserva = saved.idReservaPaciente;
+          await manager.save(Derivacion, derivacionVigente);
+        }
+
+        return saved;
       });
 
       // No notificar dentro de una TX abierta: el INSERT a notificaciones
@@ -924,6 +956,12 @@ export class ReservasPacientesService {
       estado: 'CANCELADA',
     });
 
+    const derivacionRepo = this.dataSource.getRepository(Derivacion);
+    await derivacionRepo.update(
+      { idReserva: id, estado: 'UTILIZADA' },
+      { estado: 'PENDIENTE', idReserva: null },
+    );
+
     await this.detachNotificationsAndDeleteReserva(id);
     const savedCancelada =
       await this.reservaPacienteCanceladaRepository.save(reservaCancelada);
@@ -1193,6 +1231,12 @@ export class ReservasPacientesService {
       observaciones: reserva.observaciones,
       estado: 'CANCELADA',
     });
+
+    const derivacionRepo = this.dataSource.getRepository(Derivacion);
+    await derivacionRepo.update(
+      { idReserva: id, estado: 'UTILIZADA' },
+      { estado: 'PENDIENTE', idReserva: null },
+    );
 
     await this.detachNotificationsAndDeleteReserva(id);
     const savedCancelada =

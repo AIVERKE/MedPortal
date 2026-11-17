@@ -50,6 +50,20 @@ export class DerivacionesController {
     return this.derivacionesService.findAll();
   }
 
+  @Get('usuario/:idUsuario')
+  @ApiOperation({ summary: 'Obtener derivaciones pendientes vigentes de un paciente (usuario)' })
+  @ApiParam({ name: 'idUsuario', description: 'ID del usuario (paciente)' })
+  @ApiResponse({
+    status: 200,
+    description: 'Lista de derivaciones pendientes vigentes.',
+    type: [Derivacion],
+  })
+  async findPendientesByUsuario(
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+  ): Promise<Derivacion[]> {
+    return this.derivacionesService.findPendientesByUsuario(idUsuario);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Obtener una derivación por su ID' })
   @ApiParam({ name: 'id', description: 'ID de la derivación' })
@@ -113,18 +127,18 @@ export class DerivacionesController {
 
   @ApiOperation({
     summary:
-      'Verificar si una historia clínica tiene una derivación para una especialidad',
+      'Verificar si un paciente (usuario) tiene una derivación pendiente vigente para una especialidad',
   })
   @ApiResponse({
     status: 200,
-    description: 'Booleano que indica si existe la derivación.',
+    description: 'Booleano que indica si existe la derivación vigente.',
     type: Boolean,
   })
-  @Get('check/:idHcl/:idEspecialidad')
+  @Get('check/:idUsuario/:idEspecialidad')
   async checkDerivacion(
-    @Param('idHcl', ParseIntPipe) idHcl: number,
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
     @Param('idEspecialidad', ParseIntPipe) idEspecialidad: number,
   ): Promise<boolean> {
-    return this.derivacionesService.hasDerivacion(idHcl, idEspecialidad);
+    return this.derivacionesService.hasDerivacion(idUsuario, idEspecialidad);
   }
 }

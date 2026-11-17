@@ -229,6 +229,18 @@
                                         >
                                             Agendar nueva cita
                                         </v-btn>
+                                        <v-btn
+                                            v-if="activeReserva.paciente"
+                                            color="indigo"
+                                            variant="tonal"
+                                            size="large"
+                                            rounded="lg"
+                                            prepend-icon="mdi-account-arrow-right-outline"
+                                            class="text-none font-weight-bold w-100"
+                                            @click="showDerivarModal = true"
+                                        >
+                                            Derivar
+                                        </v-btn>
                                     </div>
                                 </div>
 
@@ -664,6 +676,9 @@
     <!-- Modal Atender Sin Reserva -->
     <AtenderSinReservaModal v-model="showAtenderSinReservaModal" :is-emergency="isEmergencyMode"
         @emergency-created="fetchDoctorData" />
+
+    <!-- Modal Derivar Paciente -->
+    <DerivarPacienteModal v-model="showDerivarModal" :paciente="activeReserva?.paciente" />
 </template>
 
 <script setup>
@@ -677,6 +692,7 @@ import { DOCTOR_TUTORIAL_IDS } from '@/config/doctorTutorialSteps'
 import ModalConfirmación from '@/components/common/ModalConfirmación.vue'
 import ModalMensaje from '@/components/common/ModalMensaje.vue'
 import AtenderSinReservaModal from '@/components/reservas/AtenderSinReservaModal.vue'
+import DerivarPacienteModal from '@/components/doctor/DerivarPacienteModal.vue'
 import { useEmergenciasStore } from '@/stores/emergencias'
 import PacienteTipoChips from '@/components/doctor/PacienteTipoChips.vue'
 import PacienteDocumentosMenu from '@/components/doctor/PacienteDocumentosMenu.vue'
@@ -697,6 +713,7 @@ const selectedEmergency = ref(null)
 const doctorReservas = ref([])
 const doctorEmergencias = ref([])
 const isAtendiendo = ref(false)
+const showDerivarModal = ref(false)
 const showConfirmModal = ref(false)
 const confirmModalTitle = ref("Finalizar Cita")
 const confirmModalMessage = ref("¿Estás seguro que deseas marcar esta cita como atendida y finalizar la consulta?")

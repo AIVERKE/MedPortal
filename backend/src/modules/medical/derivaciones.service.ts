@@ -1,11 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThanOrEqual, Repository } from 'typeorm';
 import { Derivacion } from './entities/derivacion.entity';
 import { EspecialidadMedica } from './entities/especialidad-medica.entity';
 import { Doctor } from './entities/doctor.entity';
+import { Usuario } from '../users/entities/usuario.entity';
 import { CreateDerivacionDto } from './dto/create-derivacion.dto';
 import { UpdateDerivacionDto } from './dto/update-derivacion.dto';
+
+const DIAS_VIGENCIA_DERIVACION = 30;
 
 @Injectable()
 export class DerivacionesService {
@@ -18,8 +21,19 @@ export class DerivacionesService {
     private readonly doctorRepository: Repository<Doctor>,
   ) { }
 
+  private getFechaLimiteVigencia(): Date {
+    return new Date(Date.now() - DIAS_VIGENCIA_DERIVACION * 24 * 60 * 60 * 1000);
+  }
+
   async create(createDerivacionDto: CreateDerivacionDto): Promise<Derivacion> {
-    const { idHcl, idEspecialidad, idPersonaEmisor, fechaEmision, ...rest } = createDerivacionDto;
+    const { idUsuario, idEspecialidad, idPersonaEmisor, fechaEmision, ...rest } = createDerivacionDto;
+
+    const usuario = await this.derivacionRepository.manager
+      .getRepository(Usuario)
+      .findOne({ where: { idUsuario } });
+    if (!usuario) {
+      throw new NotFoundException(`Usuario con ID ${idUsuario} no encontrado`);
+    }
 
     const especialidad = await this.especialidadRepository.findOne({
       where: { idEspecialidadMedica: idEspecialidad },
@@ -38,10 +52,25 @@ export class DerivacionesService {
       throw new NotFoundException(`Doctor con ID de persona ${idPersonaEmisor} no encontrado`);
     }
 
+    const existente = await this.derivacionRepository.findOne({
+      where: {
+        idUsuario,
+        idEspecialidad,
+        estado: 'PENDIENTE',
+        fechaEmision: MoreThanOrEqual(this.getFechaLimiteVigencia()),
+      },
+    });
+    if (existente) {
+      throw new BadRequestException(
+        'El paciente ya cuenta con una derivación pendiente vigente para esta especialidad.',
+      );
+    }
+
     const derivacionData = {
-      idHcl,
+      idUsuario,
       idEspecialidad,
       idDoctorEmisor: doctor.idDoctor,
+      estado: 'PENDIENTE',
       ...rest,
       ...(fechaEmision ? { fechaEmision: new Date(fechaEmision) } : {}),
     };
@@ -53,14 +82,14 @@ export class DerivacionesService {
 
   async findAll(): Promise<Derivacion[]> {
     return await this.derivacionRepository.find({
-      relations: ['historiaClinica', 'especialidad', 'doctorEmisor', 'doctorEmisor.persona', 'consultaOrigen'],
+      relations: ['usuario', 'usuario.persona', 'especialidad', 'doctorEmisor', 'doctorEmisor.persona'],
     });
   }
 
   async findOne(idDerivacion: number): Promise<Derivacion> {
     const derivacion = await this.derivacionRepository.findOne({
       where: { idDerivacion },
-      relations: ['historiaClinica', 'especialidad', 'doctorEmisor', 'doctorEmisor.persona', 'consultaOrigen'],
+      relations: ['usuario', 'usuario.persona', 'especialidad', 'doctorEmisor', 'doctorEmisor.persona'],
     });
 
     if (!derivacion) {
@@ -114,7 +143,19 @@ export class DerivacionesService {
   async findByPersona(idPersona: number): Promise<Derivacion[]> {
     return await this.derivacionRepository.find({
       where: { doctorEmisor: { persona: { idPersona: idPersona } } },
-      relations: ['historiaClinica', 'especialidad', 'consultaOrigen'],
+      relations: ['usuario', 'usuario.persona', 'especialidad'],
+    });
+  }
+
+  async findPendientesByUsuario(idUsuario: number): Promise<Derivacion[]> {
+    return await this.derivacionRepository.find({
+      where: {
+        idUsuario,
+        estado: 'PENDIENTE',
+        fechaEmision: MoreThanOrEqual(this.getFechaLimiteVigencia()),
+      },
+      relations: ['especialidad', 'doctorEmisor', 'doctorEmisor.persona'],
+      order: { fechaEmision: 'DESC' },
     });
   }
 
@@ -124,7 +165,7 @@ export class DerivacionesService {
   }
 
   async hasDerivacion(
-    idHcl: number,
+    idUsuario: number,
     idEspecialidad: number,
   ): Promise<boolean> {
 
@@ -139,8 +180,10 @@ export class DerivacionesService {
 
     const derivacion = await this.derivacionRepository.findOne({
       where: {
-        idHcl,
+        idUsuario,
         idEspecialidad,
+        estado: 'PENDIENTE',
+        fechaEmision: MoreThanOrEqual(this.getFechaLimiteVigencia()),
       },
     });
     return !!derivacion;

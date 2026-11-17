@@ -2,15 +2,10 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, IsNotEmpty, IsDateString, IsOptional, IsString } from 'class-validator';
 
 export class CreateDerivacionDto {
-  @ApiProperty({ description: 'ID de la historia clínica', example: 1 })
+  @ApiProperty({ description: 'ID del usuario (paciente) derivado', example: 1 })
   @IsInt()
   @IsNotEmpty()
-  idHcl: number;
-
-  @ApiProperty({ description: 'ID de la consulta de origen', example: 1 })
-  @IsInt()
-  @IsOptional()
-  idConsultaOrigen?: number;
+  idUsuario: number;
 
   @ApiProperty({
     description: 'ID de la especialidad medica a la que se deriva',
