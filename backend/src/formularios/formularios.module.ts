@@ -6,6 +6,8 @@ import { FormularioInstanciaVersion } from '../modules/forms/entities/formulario
 import { FormularioPermisoRol } from '../modules/forms/entities/formulario-permiso-rol.entity';
 import { Rol } from '../modules/users/entities/rol.entity';
 import { Usuario } from '../modules/users/entities/usuario.entity';
+import { ReservaPaciente } from '../modules/appointments/entities/reserva-paciente.entity';
+import { Doctor } from '../modules/medical/entities/doctor.entity';
 import { FormularioLlenadoController } from './formulario-llenado.controller';
 import { FormulariosController } from './formularios.controller';
 import { FormulariosService } from './formularios.service';
@@ -19,6 +21,8 @@ import { FormulariosService } from './formularios.service';
       FormularioInstanciaVersion,
       Rol,
       Usuario,
+      ReservaPaciente,
+      Doctor,
     ]),
   ],
   controllers: [FormularioLlenadoController, FormulariosController],

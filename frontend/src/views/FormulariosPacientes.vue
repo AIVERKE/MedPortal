@@ -67,18 +67,25 @@
                                 >
                                     Historial de citas
                                 </v-btn>
-                                <v-btn
-                                    v-for="cat in categoriasVisibles(paciente)"
-                                    :key="cat.key"
-                                    size="small"
-                                    rounded="lg"
-                                    class="text-none font-weight-bold"
-                                    :color="cat.color"
-                                    :variant="cat.count > 0 ? 'flat' : 'tonal'"
-                                    @click="abrirCategoria(paciente, cat.key)"
-                                >
-                                    {{ cat.label }} ({{ cat.count }})
-                                </v-btn>
+                                <template v-for="cat in categoriasVisibles(paciente)" :key="cat.key">
+                                    <v-tooltip :disabled="!cat.disabled" :text="cat.reason || ''" location="top">
+                                        <template #activator="{ props: tipProps }">
+                                            <span v-bind="tipProps">
+                                                <v-btn
+                                                    size="small"
+                                                    rounded="lg"
+                                                    class="text-none font-weight-bold"
+                                                    :color="cat.disabled ? 'grey' : cat.color"
+                                                    :variant="cat.count > 0 && !cat.disabled ? 'flat' : 'tonal'"
+                                                    :disabled="cat.disabled"
+                                                    @click="!cat.disabled && abrirCategoria(paciente, cat.key)"
+                                                >
+                                                    {{ cat.label }} ({{ cat.count }})
+                                                </v-btn>
+                                            </span>
+                                        </template>
+                                    </v-tooltip>
+                                </template>
                             </div>
                         </v-list-item-subtitle>
                     </v-list-item>
@@ -384,12 +391,25 @@ function categoriasVisibles(paciente) {
         { key: 'encuesta', label: 'Encuesta', color: 'info' },
         { key: 'operativo', label: 'Operativo', color: 'primary' },
     ]
+    const esDoctor = (authStore.user?.rol || '').toUpperCase() === 'DOCTOR'
     return order
-        .filter((cat) => paciente.categorias?.[cat.key]?.visible)
-        .map((cat) => ({
-            ...cat,
-            count: paciente.categorias?.[cat.key]?.count ?? 0,
-        }))
+        .filter((cat) => {
+            const meta = paciente.categorias?.[cat.key]
+            if (cat.key === 'historial' && esDoctor && meta?.canAccess === false) {
+                return true
+            }
+            return meta?.visible
+        })
+        .map((cat) => {
+            const meta = paciente.categorias?.[cat.key] || {}
+            const disabled = cat.key === 'historial' && meta.canAccess === false
+            return {
+                ...cat,
+                count: meta.count ?? 0,
+                disabled,
+                reason: meta.reason || 'Requiere cita pendiente o atención en los últimos 7 días.',
+            }
+        })
 }
 
 function categoriaLabel(key) {
