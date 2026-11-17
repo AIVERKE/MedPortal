@@ -311,7 +311,7 @@ export const useReservasStore = defineStore('reservas', () => {
       const nuevaReserva = await res.json()
       upsertReserva(mapReserva(nuevaReserva))
 
-      return { success: true }
+      return { success: true, data: actualizada }
     } catch (err) {
       error.value = err.message || 'Error al crear la reserva'
       return { success: false, status: err.status }
@@ -403,7 +403,7 @@ export const useReservasStore = defineStore('reservas', () => {
       const actualizada = await res.json()
       upsertReserva(mapReserva(actualizada))
 
-      return { success: true }
+      return { success: true, data: actualizada }
     } catch (err) {
       error.value = err.message || 'Error al actualizar la reserva'
       return { success: false, status: err.status }
@@ -489,7 +489,7 @@ export const useReservasStore = defineStore('reservas', () => {
 
       reservas.value = reservas.value.filter(r => String(extractReservaRawId(r)) !== String(rawId))
 
-      return { success: true }
+      return { success: true, data: actualizada }
     } catch (err) {
       error.value = err.message || 'Error al cancelar la reserva'
       return { success: false, status: err.status }
@@ -584,7 +584,7 @@ export const useReservasStore = defineStore('reservas', () => {
         fetchReservaById(rawId)
       }
 
-      return { success: true }
+      return { success: true, data: actualizada }
     } catch (err) {
       error.value = err.message || 'Error al cambiar estado a atendido'
       return { success: false, status: err.status }
@@ -631,7 +631,7 @@ export const useReservasStore = defineStore('reservas', () => {
         fetchReservaById(rawId)
       }
 
-      return { success: true }
+      return { success: true, data: actualizada }
     } catch (err) {
       error.value = err.message || 'Error al cambiar estado a presente'
       return { success: false, status: err.status }

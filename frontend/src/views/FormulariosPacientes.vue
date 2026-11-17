@@ -300,10 +300,12 @@ import { useRouter } from 'vue-router'
 import PersonaAvatar from '@/components/common/PersonaAvatar.vue'
 import { CATEGORIA_META, useFormulariosStore } from '@/stores/formularios'
 import { useReservasStore } from '@/stores/reservas'
+import { useAuthStore } from '@/stores/auth'
 import { buildReservaQuery, guardarCitaDashboard } from '@/utils/reservaIdentity'
 
 const store = useFormulariosStore()
 const reservasStore = useReservasStore()
+const authStore = useAuthStore()
 const router = useRouter()
 const search = ref('')
 

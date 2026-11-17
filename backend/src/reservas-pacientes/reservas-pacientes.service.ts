@@ -973,12 +973,6 @@ export class ReservasPacientesService {
         ? reserva.fechaCita.toISOString().split('T')[0]
         : String(reserva.fechaCita).split('T')[0];
 
-    if (fechaLlegada !== citaStr) {
-      throw new BadRequestException(
-        `La fecha actual del servidor (${fechaLlegada}) no coincide con la fecha de la cita (${citaStr}).`,
-      );
-    }
-
     if (reserva.estado === 'A-SIN-RESERVA') {
       throw new BadRequestException(
         'Esta es una consulta sin reserva, ya está marcada como presente/atendida.',
@@ -989,13 +983,18 @@ export class ReservasPacientesService {
     const inicioMin = this.toMinutes(reserva.horaInicioCita);
     const finMin = this.toMinutes(reserva.horaFinCita);
 
-    if (llegadaMin < inicioMin || llegadaMin > finMin) {
-      throw new BadRequestException(
-        `La hora actual (${horaLlegada}) está fuera del horario de la cita (${reserva.horaInicioCita} - ${reserva.horaFinCita}).`,
-      );
-    }
+    // Registrar fecha y hora real en que el médico inicia la atención
+    reserva.fechaAtendido = fechaLlegada as any;
+    reserva.horaAtendido = horaLlegada;
 
-    reserva.estado = 'PRESENTE';
+    // Si se marca dentro de [horaInicio - 30 min, horaFin] del mismo día, queda en PRESENTE
+    // y el scheduler la cerrará a ATENDIDO al llegar horaFin. Fuera de esa franja pasa directo a A-FUERA-HORARIO.
+    const dentroFranja =
+      fechaLlegada === citaStr &&
+      llegadaMin >= inicioMin - 30 &&
+      llegadaMin <= finMin;
+
+    reserva.estado = dentroFranja ? 'PRESENTE' : 'A-FUERA-HORARIO';
     return await this.reservaPacienteRepository.save(reserva);
   }
 
@@ -1243,6 +1242,49 @@ export class ReservasPacientesService {
     );
 
     return ids.length;
+  }
+
+  /**
+   * Pasa a ATENDIDO las reservas que estuvieron en PRESENTE cuya fecha+horaFin ya llegó o pasó (America/La_Paz).
+   */
+  async markPresentesAtHoraFinAsAtendido(): Promise<number> {
+    const presentes = await this.reservaPacienteRepository.find({
+      where: { estado: 'PRESENTE' },
+      select: [
+        'idReservaPaciente',
+        'fechaCita',
+        'horaFinCita',
+        'fechaAtendido',
+        'horaAtendido',
+        'estado',
+      ],
+    });
+
+    const nowMs = Date.now();
+    const toUpdate: ReservaPaciente[] = [];
+
+    for (const reserva of presentes) {
+      if (!reserva.horaFinCita) continue;
+      const finMs = this.parseCitaDateTimeMs(
+        reserva.fechaCita,
+        reserva.horaFinCita,
+      );
+      if (finMs != null && nowMs >= finMs) {
+        reserva.estado = 'ATENDIDO';
+        if (!reserva.fechaAtendido && reserva.fechaCita) {
+          reserva.fechaAtendido = reserva.fechaCita as any;
+        }
+        if (!reserva.horaAtendido && reserva.horaFinCita) {
+          reserva.horaAtendido = reserva.horaFinCita;
+        }
+        toUpdate.push(reserva);
+      }
+    }
+
+    if (toUpdate.length === 0) return 0;
+
+    await this.reservaPacienteRepository.save(toUpdate);
+    return toUpdate.length;
   }
 
   /** Interpreta fecha+hora de cita en America/La_Paz (UTC-4, sin DST). */
