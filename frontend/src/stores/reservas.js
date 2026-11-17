@@ -311,7 +311,7 @@ export const useReservasStore = defineStore('reservas', () => {
       const nuevaReserva = await res.json()
       upsertReserva(mapReserva(nuevaReserva))
 
-      return { success: true, data: actualizada }
+      return { success: true, data: nuevaReserva }
     } catch (err) {
       error.value = err.message || 'Error al crear la reserva'
       return { success: false, status: err.status }
@@ -489,7 +489,7 @@ export const useReservasStore = defineStore('reservas', () => {
 
       reservas.value = reservas.value.filter(r => String(extractReservaRawId(r)) !== String(rawId))
 
-      return { success: true, data: actualizada }
+      return { success: true }
     } catch (err) {
       error.value = err.message || 'Error al cancelar la reserva'
       return { success: false, status: err.status }
