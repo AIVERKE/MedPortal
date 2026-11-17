@@ -94,13 +94,40 @@
                                             Choque
                                         </v-chip>
                                     </div>
-                                    <span class="text-caption text-grey-darken-1">{{ asig.diasSemana }} • {{
-                                        asig.horaInicio }} - {{ asig.horaFin }}</span>
+                                    <div class="d-flex align-center flex-wrap ga-1 text-caption">
+                                        <span class="d-inline-flex align-center ga-1">
+                                            <span v-for="(dia, idx) in getDiasEstado(asig.diasSemana)" :key="idx"
+                                                class="font-weight-black"
+                                                :class="dia.activo ? 'text-primary' : 'text-error'">{{ dia.label }}<span
+                                                    v-if="idx < 6"
+                                                    class="text-grey-darken-1 font-weight-regular">,</span></span>
+                                        </span>
+                                        <span class="text-grey-darken-1">•</span>
+                                        <span class="text-grey-darken-1">{{ formatHora(asig.horaInicio) }} - {{
+                                            formatHora(asig.horaFin) }}</span>
+                                    </div>
                                 </div>
-                                <v-btn icon="mdi-pencil-outline" size="x-small" variant="tonal" color="primary"
-                                    class="me-2" @click.stop="abrirEditar(asig)" />
-                                <v-btn icon="mdi-delete-outline" size="x-small" variant="tonal" color="error"
-                                    @click.stop="confirmarEliminarAsignacion(asig)" />
+                                <div class="d-flex align-center ga-1 me-2">
+                                    <v-tooltip text="Rotar consultorio o trasladar turno" location="top">
+                                        <template #activator="{ props: tipProps }">
+                                            <v-btn v-bind="tipProps" icon="mdi-swap-horizontal" size="x-small"
+                                                variant="tonal" color="secondary" @click.stop="abrirRotar(asig)" />
+                                        </template>
+                                    </v-tooltip>
+                                    <v-tooltip text="Editar horario y datos del turno" location="top">
+                                        <template #activator="{ props: tipProps }">
+                                            <v-btn v-bind="tipProps" icon="mdi-pencil-outline" size="x-small"
+                                                variant="tonal" color="primary" @click.stop="abrirEditar(asig)" />
+                                        </template>
+                                    </v-tooltip>
+                                    <v-tooltip text="Eliminar turno permanentemente" location="top">
+                                        <template #activator="{ props: tipProps }">
+                                            <v-btn v-bind="tipProps" icon="mdi-delete-outline" size="x-small"
+                                                variant="tonal" color="error"
+                                                @click.stop="confirmarEliminarAsignacion(asig)" />
+                                        </template>
+                                    </v-tooltip>
+                                </div>
                             </v-expansion-panel-title>
 
                             <v-expansion-panel-text>
@@ -250,9 +277,11 @@
         </v-card-actions>
     </v-card>
 
-    <!-- Modal Editar / Crear Turno -->
+    <!-- Modal Editar / Crear / Rotar Turno -->
     <ModalEditarTurno v-model="modalAbierto" :turno="turnoEditando" :id-doctor="doctor?.id" @saved="onTurnoGuardado" />
     <ModalEditarTurno v-model="modalCrear" :id-doctor="doctor?.id" @saved="onTurnoGuardado" />
+    <ModalEditarTurno v-model="modalRotar" :turno="turnoRotando" :id-doctor="doctor?.id"
+        :cambiar-consultorio="true" :reservas="doctorReservas" @saved="onTurnoGuardado" />
 
     <!-- Modales de Información -->
     <ModalInformacionPersonal v-model="showModalPersonal" :persona="personasStore.selectedPersona"
@@ -283,6 +312,7 @@ import { useRouter } from 'vue-router';
 import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio';
 import { useDoctoresStore } from '@/stores/doctores';
 import { usePersonasStore } from '@/stores/personas';
+import { useReservasStore } from '@/stores/reservas';
 import ModalEditarTurno from '@/components/doctores/ModalEditarTurno.vue';
 import ModalInformacionPersonal from '@/components/doctores/ModalInformacionPersonal.vue';
 import ModalInformacionAcademica from '@/components/doctores/ModalInformacionAcademica.vue';
@@ -294,6 +324,7 @@ const router = useRouter();
 const asignacionStore = useAsignacionDoctoresStore();
 const doctoresStore = useDoctoresStore();
 const personasStore = usePersonasStore();
+const reservasStore = useReservasStore();
 
 const props = defineProps({
     doctor: {
@@ -499,6 +530,43 @@ watch(() => props.doctor?.id, async (newVal) => {
         }
     }
 }, { immediate: true });
+
+const DIAS_SEMANA_LETRAS = [
+    { key: 'LUNES', label: 'L' },
+    { key: 'MARTES', label: 'M' },
+    { key: 'MIERCOLES', label: 'M' },
+    { key: 'JUEVES', label: 'J' },
+    { key: 'VIERNES', label: 'V' },
+    { key: 'SABADO', label: 'S' },
+    { key: 'DOMINGO', label: 'D' },
+];
+
+const getDiasEstado = (diasSemanaStr) => {
+    const activos = String(diasSemanaStr || '')
+        .split(',')
+        .map(d => d.trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+        .filter(Boolean);
+    return DIAS_SEMANA_LETRAS.map(d => ({
+        label: d.label,
+        activo: activos.includes(d.key),
+    }));
+};
+
+const formatHora = (hora) => String(hora || '').slice(0, 5);
+
+const modalRotar = ref(false);
+const turnoRotando = ref(null);
+const doctorReservas = ref([]);
+
+const abrirRotar = async (asig) => {
+    turnoRotando.value = asig;
+    const idPersona = personaData.value?.idPersona || personaData.value?.id || props.doctor?.idPersona;
+    if (idPersona) {
+        const res = await reservasStore.fetchReservasByDoctor(idPersona);
+        doctorReservas.value = res || [];
+    }
+    modalRotar.value = true;
+};
 
 const abrirEditar = (asig) => {
     turnoEditando.value = asig;
