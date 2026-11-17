@@ -804,7 +804,7 @@ const confirmarAtencion = async () => {
                 fechaAtendido: fecha,
                 horaAtendido: hora
             })
-            : await reservasStore.marcarPresente(activeReserva.value.id)
+            : await reservasStore.markAsPresent(activeReserva.value.id)
 
         if (res?.success) {
             const nombrePaciente = activeReserva.value?.paciente?.nombre || 'el paciente'
