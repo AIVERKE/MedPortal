@@ -345,12 +345,6 @@ export class NotificationsService {
           doctorUsuario.idUsuario,
         ),
       });
-      await this.safeMail(() =>
-        this.mailService.sendAppointmentCreatedToDoctor(
-          this.doctorEmail(reserva),
-          mailCtx,
-        ),
-      );
     }
 
     if (idPaciente) {
@@ -431,33 +425,25 @@ export class NotificationsService {
     }
 
     const doctorUsuario = await this.resolveDoctorUsuario(reserva);
-    if (doctorUsuario) {
-      if (cancelledBy === 'paciente') {
-        const msg = this.buildMessage(
-          reserva,
-          NotificationType.CITA_CANCELADA,
-          'doctor',
-        );
-        await this.createIfNotExists({
-          idUsuario: doctorUsuario.idUsuario,
-          tipo: NotificationType.CITA_CANCELADA,
-          titulo: msg.titulo,
-          mensaje: `${msg.mensaje} (Cancelada por ${cancelledByLabel}.)${nota}`,
-          metadata: { ...msg.metadata, cancelledBy, motivo: motivo?.trim() || null },
-          claveDedup: this.buildDedupKey(
-            NotificationType.CITA_CANCELADA,
-            reserva.idReservaPaciente,
-            doctorUsuario.idUsuario,
-            extra,
-          ),
-        });
-      }
-      await this.safeMail(() =>
-        this.mailService.sendAppointmentCancelled(
-          this.doctorEmail(reserva),
-          mailCtx,
-        ),
+    if (doctorUsuario && cancelledBy === 'paciente') {
+      const msg = this.buildMessage(
+        reserva,
+        NotificationType.CITA_CANCELADA,
+        'doctor',
       );
+      await this.createIfNotExists({
+        idUsuario: doctorUsuario.idUsuario,
+        tipo: NotificationType.CITA_CANCELADA,
+        titulo: msg.titulo,
+        mensaje: `${msg.mensaje} (Cancelada por ${cancelledByLabel}.)${nota}`,
+        metadata: { ...msg.metadata, cancelledBy, motivo: motivo?.trim() || null },
+        claveDedup: this.buildDedupKey(
+          NotificationType.CITA_CANCELADA,
+          reserva.idReservaPaciente,
+          doctorUsuario.idUsuario,
+          extra,
+        ),
+      });
     }
   }
 
@@ -505,16 +491,6 @@ export class NotificationsService {
       await this.safeMail(() =>
         this.mailService.sendAppointmentRescheduled(
           this.patientEmail(reserva),
-          mailCtx,
-        ),
-      );
-    }
-
-    const doctorUsuario = await this.resolveDoctorUsuario(reserva);
-    if (doctorUsuario) {
-      await this.safeMail(() =>
-        this.mailService.sendAppointmentRescheduled(
-          this.doctorEmail(reserva),
           mailCtx,
         ),
       );
