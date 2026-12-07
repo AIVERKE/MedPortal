@@ -8,7 +8,6 @@ import {
     Delete,
     ParseIntPipe,
     UseGuards,
-    NotFoundException,
 } from '@nestjs/common';
 import { DocentesService } from './docentes.service';
 import { CreateDocenteDto } from './dto/create-docente.dto';
@@ -21,15 +20,18 @@ import {
 } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ADMIN_ROLES } from '../auth/constants/roles.constants';
 
 @ApiTags('Docentes')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(...ADMIN_ROLES)
 @Controller('docentes')
 export class DocentesController {
     constructor(private readonly docentesService: DocentesService) { }
 
     @Post()
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
     @ApiOperation({ summary: 'Crear nuevo docente' })
     @ApiResponse({
         status: 201,
@@ -69,7 +71,6 @@ export class DocentesController {
     }
 
     @Put(':id')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
     @ApiOperation({ summary: 'Actualizar docente existente' })
     @ApiResponse({ status: 200, description: 'Docente actualizado exitosamente.' })
     @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
@@ -85,7 +86,6 @@ export class DocentesController {
     }
 
     @Delete(':id')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
     @ApiOperation({ summary: 'Eliminar docente' })
     @ApiResponse({ status: 200, description: 'Docente eliminado exitosamente.' })
     @ApiResponse({ status: 404, description: 'Docente no encontrado.' })

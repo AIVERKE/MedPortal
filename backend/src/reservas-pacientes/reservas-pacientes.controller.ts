@@ -28,9 +28,13 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { UseGuards } from '@nestjs/common';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ALL_ROLES, STAFF_ROLES } from '../auth/constants/roles.constants';
+import { assertSameUserOrStaff } from '../auth/utils/ownership.util';
 
 @ApiTags('Reservas Pacientes')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('reservas-pacientes')
 export class ReservasPacientesController {
   constructor(private readonly reservasService: ReservasPacientesService) { }
@@ -44,7 +48,7 @@ export class ReservasPacientesController {
       'Conflicto: El usuario o el doctor ya tienen una reserva en ese horario.',
   })
   @Post()
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ALL_ROLES)
   create(@Body() createReservaDto: CreateReservaPacienteDto, @Req() req: any) {
     // DOCTOR / SUPERUSUARIO pueden agendar para un paciente (idUsuario del body).
     // El resto de roles solo pueden reservar para sí mismos.
@@ -80,6 +84,7 @@ export class ReservasPacientesController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Post('sin-reserva')
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   createConsultaSinReserva(
     @Body() createSinReservaDto: CreateConsultaSinReservaDto,
   ) {
@@ -94,6 +99,7 @@ export class ReservasPacientesController {
   })
   @ApiResponse({ status: 404, description: 'No se encontraron reservas.' })
   @Get()
+  @Roles(...ALL_ROLES)
   findAll() {
     return this.reservasService.findAll();
   }
@@ -106,6 +112,7 @@ export class ReservasPacientesController {
   })
   @ApiResponse({ status: 404, description: 'Reserva no encontrada.' })
   @Get(':id')
+  @Roles(...STAFF_ROLES)
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.reservasService.findOne(id);
   }
@@ -121,6 +128,7 @@ export class ReservasPacientesController {
     description: 'No se encontraron reservas para el doctor.',
   })
   @Get('doctor/:idPersona')
+  @Roles(...ALL_ROLES)
   findByPersonaId(@Param('idPersona', ParseIntPipe) idPersona: number) {
     return this.reservasService.findByPersonaId(idPersona);
   }
@@ -136,7 +144,16 @@ export class ReservasPacientesController {
     description: 'No se encontraron reservas para el usuario.',
   })
   @Get('usuario/:idUsuario')
-  findByUserId(@Param('idUsuario', ParseIntPipe) idUsuario: number) {
+  @Roles(...ALL_ROLES)
+  findByUserId(
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Req() req: any,
+  ) {
+    assertSameUserOrStaff(
+      req.user,
+      idUsuario,
+      'No tienes permiso para consultar reservas de otro usuario.',
+    );
     return this.reservasService.findByUserId(idUsuario);
   }
 
@@ -151,7 +168,16 @@ export class ReservasPacientesController {
     description: 'No se encontraron reservas programadas para el usuario.',
   })
   @Get('usuario/:idUsuario/programadas')
-  findScheduledByUserId(@Param('idUsuario', ParseIntPipe) idUsuario: number) {
+  @Roles(...ALL_ROLES)
+  findScheduledByUserId(
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Req() req: any,
+  ) {
+    assertSameUserOrStaff(
+      req.user,
+      idUsuario,
+      'No tienes permiso para consultar reservas de otro usuario.',
+    );
     return this.reservasService.findScheduledByUserId(idUsuario);
   }
 
@@ -173,10 +199,17 @@ export class ReservasPacientesController {
     type: String,
   })
   @Get('usuario/:idUsuario/fecha/:fecha')
+  @Roles(...ALL_ROLES)
   findByUserAndDate(
     @Param('idUsuario', ParseIntPipe) idUsuario: number,
     @Param('fecha') fecha: string,
+    @Req() req: any,
   ) {
+    assertSameUserOrStaff(
+      req.user,
+      idUsuario,
+      'No tienes permiso para consultar reservas de otro usuario.',
+    );
     return this.reservasService.findByUserAndDate(idUsuario, fecha);
   }
 
@@ -193,9 +226,16 @@ export class ReservasPacientesController {
     description: 'No se encontraron reservas pendientes para el usuario.',
   })
   @Get('usuario/:idUsuario/proxima')
+  @Roles(...ALL_ROLES)
   findNearestPendingByUserId(
     @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Req() req: any,
   ) {
+    assertSameUserOrStaff(
+      req.user,
+      idUsuario,
+      'No tienes permiso para consultar reservas de otro usuario.',
+    );
     return this.reservasService.findNearestPendingByUserId(idUsuario);
   }
 
@@ -206,6 +246,7 @@ export class ReservasPacientesController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Put(':id')
+  @Roles(...STAFF_ROLES)
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateReservaDto: Partial<CreateReservaPacienteDto>,
@@ -232,6 +273,7 @@ export class ReservasPacientesController {
     type: Number,
   })
   @Patch(':id/cancelar')
+  @Roles(...ALL_ROLES)
   cancel(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: any,
@@ -264,6 +306,7 @@ export class ReservasPacientesController {
   })
   @ApiBody({ type: ReagendarReservaDto })
   @Patch(':id/reagendar')
+  @Roles(...STAFF_ROLES)
   reagendar(
     @Param('id', ParseIntPipe) id: number,
     @Body() reagendarDto: ReagendarReservaDto,
@@ -289,6 +332,7 @@ export class ReservasPacientesController {
     type: Number,
   })
   @Patch(':id/presente')
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   markAsPresent(@Param('id', ParseIntPipe) id: number) {
     return this.reservasService.markAsPresent(id);
   }
@@ -305,6 +349,7 @@ export class ReservasPacientesController {
     type: Number,
   })
   @Patch(':id/abandono')
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   markAsAbandoned(@Param('id', ParseIntPipe) id: number) {
     return this.reservasService.markAsAbandoned(id);
   }
@@ -326,6 +371,7 @@ export class ReservasPacientesController {
     type: Number,
   })
   @Patch(':id/atendido')
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   markAsAttended(
     @Param('id', ParseIntPipe) id: number,
     @Body() atenderReservaDto: AtenderReservaDto,
@@ -344,6 +390,7 @@ export class ReservasPacientesController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Delete(':id')
+  @Roles(...STAFF_ROLES)
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.reservasService.remove(id);
   }

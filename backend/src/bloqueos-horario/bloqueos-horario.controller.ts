@@ -20,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ALL_ROLES, STAFF_ROLES } from '../auth/constants/roles.constants';
 import { BloqueosHorarioService } from './bloqueos-horario.service';
 import { CreateBloqueoHorarioDto } from './dto/create-bloqueo-horario.dto';
 
@@ -31,7 +32,7 @@ export class BloqueosHorarioController {
   constructor(private readonly bloqueosService: BloqueosHorarioService) {}
 
   @Get('mios')
-  @Roles('DOCTOR')
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Listar bloqueos del doctor autenticado' })
   @ApiQuery({ name: 'desde', required: false })
   @ApiQuery({ name: 'hasta', required: false })
@@ -44,7 +45,7 @@ export class BloqueosHorarioController {
   }
 
   @Get('mios/cupo')
-  @Roles('DOCTOR')
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Cupo mensual de horas libres del doctor autenticado' })
   @ApiQuery({ name: 'anio', required: false })
   @ApiQuery({ name: 'mes', required: false })
@@ -63,6 +64,7 @@ export class BloqueosHorarioController {
   }
 
   @Get('doctor/:idDoctor')
+  @Roles(...ALL_ROLES)
   @ApiOperation({
     summary:
       'Listar bloqueos de un doctor en un rango (para pintar ocupación en reservas)',
@@ -78,14 +80,14 @@ export class BloqueosHorarioController {
   }
 
   @Post()
-  @Roles('DOCTOR')
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Crear bloqueo de un slot' })
   create(@Req() req: any, @Body() dto: CreateBloqueoHorarioDto) {
     return this.bloqueosService.create(req.user.idPersona, dto);
   }
 
   @Delete(':id')
-  @Roles('DOCTOR')
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Eliminar un bloqueo futuro propio' })
   remove(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
     return this.bloqueosService.remove(req.user.idPersona, id);

@@ -9,10 +9,15 @@ import {
   ParseIntPipe,
   Req,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ADMIN_ROLES } from '../auth/constants/roles.constants';
 import { ContratoService } from './contrato.service';
 import { CreateContrato } from './dto/create-contrato/create-contrato';
 import { UpdateContrato } from './dto/update-contrato/update-contrato.dto';
@@ -24,6 +29,8 @@ type UploadedPdf = {
 };
 
 @ApiTags('Contratos')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('contrato')
 export class ContratoController {
   constructor(private readonly contratoService: ContratoService) {}
@@ -32,6 +39,7 @@ export class ContratoController {
   @ApiResponse({ status: 201, description: 'Contrato creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Post()
+  @Roles(...ADMIN_ROLES, 'CONSULTOR')
   @UseInterceptors(FileInterceptor('pdfContrato'))
   create(
     @Req() req,
@@ -53,6 +61,7 @@ export class ContratoController {
   })
   @ApiResponse({ status: 404, description: 'No se encontraron contratos.' })
   @Get()
+  @Roles(...ADMIN_ROLES)
   findAll(@Req() req) {
     return this.contratoService.findAll(req.user);
   }
@@ -60,6 +69,7 @@ export class ContratoController {
   @ApiOperation({ summary: 'Obtener contratos por ID de Persona' })
   @ApiResponse({ status: 200, description: 'Contratos obtenidos exitosamente.' })
   @Get('persona/:idPersona')
+  @Roles(...ADMIN_ROLES, 'CONSULTOR')
   findByPersona(
     @Req() req,
     @Param('idPersona', ParseIntPipe) idPersona: number,
@@ -75,6 +85,7 @@ export class ContratoController {
   })
   @ApiResponse({ status: 404, description: 'Contrato no encontrado.' })
   @Get(':id')
+  @Roles(...ADMIN_ROLES)
   findOne(@Req() req, @Param('id', ParseIntPipe) id: number) {
     return this.contratoService.findOne(id, req.user);
   }
@@ -86,6 +97,7 @@ export class ContratoController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Put(':id')
+  @Roles(...ADMIN_ROLES, 'CONSULTOR')
   @UseInterceptors(FileInterceptor('pdfContrato'))
   update(
     @Req() req,
@@ -104,6 +116,7 @@ export class ContratoController {
   @ApiOperation({ summary: 'Eliminar contrato por ID' })
   @ApiResponse({ status: 200, description: 'Contrato eliminado exitosamente.' })
   @Delete(':id')
+  @Roles(...ADMIN_ROLES, 'CONSULTOR')
   remove(@Req() req, @Param('id', ParseIntPipe) id: number) {
     return this.contratoService.remove(id, req.user);
   }

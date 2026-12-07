@@ -22,7 +22,7 @@ export class Notificacion {
   usuario: Usuario;
 
   @ApiProperty({ description: 'Tipo de notificación', enum: NotificationType })
-  @Column({ name: 'tipo', length: 50 })
+  @Column({ name: 'tipo', type: 'varchar', length: 50 })
   tipo: NotificationType;
 
   @ApiProperty({ description: 'Título de la notificación' })

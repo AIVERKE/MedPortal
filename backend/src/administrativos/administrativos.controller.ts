@@ -9,19 +9,27 @@ import {
   Put,
   Delete,
   ParseIntPipe,
-  NotFoundException,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import {
+  ApiBearerAuth,
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiBody,
 } from '@nestjs/swagger';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ADMIN_ROLES } from '../auth/constants/roles.constants';
 import { AdministrativosService } from './administrativos.service';
 import { CreateAdministrativoDto } from './dto/create-administrativo.dto';
 import { UpdateAdministrativoDto } from './dto/update-administrativo.dto';
 
 @ApiTags('Administrativos')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(...ADMIN_ROLES)
 @Controller('administrativos')
 export class AdministrativosController {
   constructor(private readonly administrativosService: AdministrativosService) { }

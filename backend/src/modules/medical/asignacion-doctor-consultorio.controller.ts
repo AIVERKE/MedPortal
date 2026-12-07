@@ -17,6 +17,8 @@ import {
 } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { ADMIN_ROLES, ALL_ROLES } from '../../auth/constants/roles.constants';
 import { AsignacionDoctorConsultorioService } from './asignacion-doctor-consultorio.service';
 import { CreateAsignacionDoctorConsultorioDto } from './dto/create-asignacion-doctor-consultorio.dto';
 import { PrevisualizarImpactoTurnoDto } from './dto/previsualizar-impacto-turno.dto';
@@ -26,6 +28,7 @@ import { SuspenderTemporalDto } from './dto/suspender-temporal.dto';
 
 @ApiTags('Asignación Doctores Consultorio')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('medical/asignacion-doctores-consultorio')
 export class AsignacionDoctorConsultorioController {
   constructor(
@@ -36,7 +39,7 @@ export class AsignacionDoctorConsultorioController {
   @ApiResponse({ status: 201, description: 'Asignación creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Post()
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   create(@Body() createDto: CreateAsignacionDoctorConsultorioDto) {
     return this.asignacionService.create(createDto);
   }
@@ -47,6 +50,7 @@ export class AsignacionDoctorConsultorioController {
     description: 'Asignaciones obtenidas exitosamente.',
   })
   @Get()
+  @Roles(...ALL_ROLES)
   findAll() {
     return this.asignacionService.findAll();
   }
@@ -57,7 +61,7 @@ export class AsignacionDoctorConsultorioController {
   })
   @ApiResponse({ status: 200, description: 'Impacto calculado.' })
   @Post(':id/previsualizar-impacto')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   previsualizarImpacto(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: PrevisualizarImpactoTurnoDto,
@@ -74,7 +78,7 @@ export class AsignacionDoctorConsultorioController {
     description: 'Rotación realizada exitosamente.',
   })
   @Post(':id/rotar-consultorio')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   rotarConsultorio(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RotarConsultorioDto,
@@ -91,7 +95,7 @@ export class AsignacionDoctorConsultorioController {
     description: 'Suspensión temporal cancelada exitosamente.',
   })
   @Post('suspensiones/:idSuspension/cancelar')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   cancelarSuspensionTemporal(
     @Param('idSuspension', ParseIntPipe) idSuspension: number,
   ) {
@@ -100,6 +104,7 @@ export class AsignacionDoctorConsultorioController {
   @ApiOperation({ summary: 'Obtener suspensiones temporales activas' })
   @ApiResponse({ status: 200, description: 'Lista de suspensiones activas.' })
   @Get('suspensiones-activas')
+  @Roles(...ALL_ROLES)
   findAllSuspensionesActivas() {
     return this.asignacionService.findAllSuspensionesActivas();
   }
@@ -110,7 +115,7 @@ export class AsignacionDoctorConsultorioController {
   })
   @ApiResponse({ status: 200, description: 'Turno suspendido exitosamente.' })
   @Post(':id/suspender')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   suspenderTurno(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SuspenderTurnoDto,
@@ -127,7 +132,7 @@ export class AsignacionDoctorConsultorioController {
     description: 'Suspensión temporal registrada exitosamente.',
   })
   @Post(':id/suspender-temporal')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   suspenderTemporalmente(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SuspenderTemporalDto,
@@ -142,6 +147,7 @@ export class AsignacionDoctorConsultorioController {
   })
   @ApiResponse({ status: 404, description: 'Asignación no encontrada.' })
   @Get(':id')
+  @Roles(...ALL_ROLES)
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.asignacionService.findOne(id);
   }
@@ -154,7 +160,7 @@ export class AsignacionDoctorConsultorioController {
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @ApiResponse({ status: 404, description: 'Asignación no encontrada.' })
   @Put(':id')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: Partial<CreateAsignacionDoctorConsultorioDto>,
@@ -169,7 +175,7 @@ export class AsignacionDoctorConsultorioController {
   })
   @ApiResponse({ status: 404, description: 'Asignación no encontrada.' })
   @Delete(':id')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.asignacionService.remove(id);
   }

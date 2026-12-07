@@ -6,17 +6,26 @@ import {
   Query,
   Req,
   ParseIntPipe,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import {
+  ApiBearerAuth,
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiQuery,
   ApiParam,
 } from '@nestjs/swagger';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { ALL_ROLES } from '../../auth/constants/roles.constants';
 import { NotificationsService } from './notifications.service';
 
 @ApiTags('Notificaciones')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(...ALL_ROLES)
 @Controller('notificaciones')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
