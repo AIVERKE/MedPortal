@@ -123,6 +123,35 @@
                         </v-alert>
 
                         <v-alert
+                            v-if="historialBloqueado"
+                            type="warning"
+                            variant="tonal"
+                            density="comfortable"
+                            class="mt-5"
+                            border="start"
+                        >
+                            <div class="d-flex flex-wrap align-center justify-space-between ga-3">
+                                <div>
+                                    <p class="text-body-2 font-weight-bold mb-1">
+                                        Acceso clínico restringido
+                                    </p>
+                                    <p class="text-caption mb-0">
+                                        {{ historialBloqueadoReason }}
+                                    </p>
+                                </div>
+                                <v-tooltip :text="historialBloqueadoReason" location="top">
+                                    <template #activator="{ props: tipProps }">
+                                        <span v-bind="tipProps">
+                                            <v-btn color="grey" variant="tonal" rounded="lg" disabled class="text-none font-weight-bold">
+                                                Llenar / Editar
+                                            </v-btn>
+                                        </span>
+                                    </template>
+                                </v-tooltip>
+                            </div>
+                        </v-alert>
+
+                        <v-alert
                             v-else-if="showSingleExistente"
                             type="warning"
                             variant="tonal"
@@ -427,7 +456,17 @@ const cupoEnviadosLleno = computed(() => {
     return false
 })
 
+const historialBloqueado = computed(
+    () => contexto.value?.historialAccess?.allowed === false,
+)
+const historialBloqueadoReason = computed(
+    () =>
+        contexto.value?.historialAccess?.reason ||
+        'Solo puedes ver, crear o editar historiales médicos de pacientes con cita pendiente o atendidos por ti dentro de los últimos 7 días.',
+)
+
 const canSaveDraft = computed(() => {
+    if (historialBloqueado.value) return false
     if (!destinatarioListo.value) return false
     if (contexto.value?.llenandoPor && !contexto.value?.miBorrador) return false
     if (cupoEnviadosLleno.value && !contexto.value?.miBorrador) return false
@@ -435,6 +474,7 @@ const canSaveDraft = computed(() => {
 })
 
 const canEnviar = computed(() => {
+    if (historialBloqueado.value) return false
     if (!destinatarioListo.value) return false
     if (contexto.value?.llenandoPor) return false
     if (cupoEnviadosLleno.value) return false
@@ -442,6 +482,7 @@ const canEnviar = computed(() => {
 })
 
 const showFillForm = computed(() => {
+    if (historialBloqueado.value) return false
     if (!formulario.value?.canFill) return false
     if (contexto.value?.llenandoPor && !contexto.value?.miBorrador) return false
     if (cupoEnviadosLleno.value && !contexto.value?.miBorrador) return false

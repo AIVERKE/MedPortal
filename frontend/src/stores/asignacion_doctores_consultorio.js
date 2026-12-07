@@ -7,6 +7,7 @@ const API_BASE = import.meta.env.VITE_API_URL
 export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consultorio', () => {
     const authStore = useAuthStore()
     const asignaciones = ref([])
+    const suspensionesActivas = ref([])
     const loading = ref(false)
     const error = ref(null)
 
@@ -27,6 +28,7 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
             duracionCita: a.duracionCita,
             cuposDisponibles: a.cuposDisponibles,
             horasLibresMensuales: a.horasLibresMensuales ?? null,
+            fechaInicio: a.fechaInicio || null,
             activo: a.activo,
 
             // Relaciones anidadas si existen
@@ -152,6 +154,115 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
         }
     }
 
+    const rotarConsultorio = async (id, payload) => {
+        loading.value = true
+        error.value = null
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/${id}/rotar-consultorio`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+                body: JSON.stringify(payload)
+            })
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al rotar consultorio')
+            }
+            const data = await res.json()
+            await fetchAsignaciones()
+            return { success: true, data }
+        } catch (err) {
+            error.value = err.message
+            return { success: false, error: err.message }
+        } finally {
+            loading.value = false
+        }
+    }
+
+    const fetchSuspensionesActivas = async () => {
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/suspensiones-activas`, {
+                headers: authStore.authHeaders()
+            })
+            if (!res.ok) return []
+            const data = await res.json()
+            suspensionesActivas.value = Array.isArray(data) ? data : []
+            return suspensionesActivas.value
+        } catch {
+            return []
+        }
+    }
+
+    const suspenderTurno = async (id, payload) => {
+        loading.value = true
+        error.value = null
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/${id}/suspender`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+                body: JSON.stringify(payload)
+            })
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al suspender el turno')
+            }
+            const data = await res.json()
+            await fetchAsignaciones()
+            return { success: true, data }
+        } catch (err) {
+            error.value = err.message
+            return { success: false, error: err.message }
+        } finally {
+            loading.value = false
+        }
+    }
+
+    const suspenderTemporalmente = async (id, payload) => {
+        loading.value = true
+        error.value = null
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/${id}/suspender-temporal`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+                body: JSON.stringify(payload)
+            })
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al suspender temporalmente el turno')
+            }
+            const data = await res.json()
+            await Promise.all([fetchAsignaciones(), fetchSuspensionesActivas()])
+            return { success: true, data }
+        } catch (err) {
+            error.value = err.message
+            return { success: false, error: err.message }
+        } finally {
+            loading.value = false
+        }
+    }
+
+    const cancelarSuspensionTemporal = async (idSuspension) => {
+        loading.value = true
+        error.value = null
+        try {
+            const res = await fetch(`${API_BASE}/medical/asignacion-doctores-consultorio/suspensiones/${idSuspension}/cancelar`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+            })
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al cancelar la suspensión temporal')
+            }
+            const data = await res.json()
+            await Promise.all([fetchAsignaciones(), fetchSuspensionesActivas()])
+            return { success: true, data }
+        } catch (err) {
+            error.value = err.message
+            return { success: false, error: err.message }
+        } finally {
+            loading.value = false
+        }
+    }
+
     const deleteAsignacion = async (id) => {
         loading.value = true
         error.value = null
@@ -199,13 +310,19 @@ export const useAsignacionDoctoresStore = defineStore('asignacion_doctores_consu
 
     return {
         asignaciones,
+        suspensionesActivas,
         loading,
         error,
         fetchAsignaciones,
         fetchAsignacionById,
         fetchAsignacionesByEspecialidad,
+        fetchSuspensionesActivas,
         createAsignacion,
         updateAsignacion,
+        rotarConsultorio,
+        suspenderTurno,
+        suspenderTemporalmente,
+        cancelarSuspensionTemporal,
         previsualizarImpactoTurno,
         deleteAsignacion,
         reset

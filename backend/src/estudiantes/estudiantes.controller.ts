@@ -24,6 +24,8 @@ import {
 } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ADMIN_ROLES } from '../auth/constants/roles.constants';
 
 type UploadedPdf = {
     buffer: Buffer;
@@ -33,12 +35,13 @@ type UploadedPdf = {
 
 @ApiTags('Estudiantes')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('estudiantes')
 export class EstudiantesController {
     constructor(private readonly estudiantesService: EstudiantesService) { }
 
     @Post()
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
+    @Roles(...ADMIN_ROLES)
     @ApiOperation({ summary: 'Crear nuevo estudiante' })
     @ApiResponse({
         status: 201,
@@ -55,6 +58,7 @@ export class EstudiantesController {
     }
 
     @Get()
+    @Roles(...ADMIN_ROLES)
     @ApiOperation({ summary: 'Obtener todos los estudiantes' })
     @ApiResponse({ status: 200, description: 'Estudiantes obtenidos exitosamente.' })
     findAll() {
@@ -62,6 +66,7 @@ export class EstudiantesController {
     }
 
     @Get('persona/:idPersona')
+    @Roles(...ADMIN_ROLES)
     @ApiOperation({ summary: 'Obtener un estudiante por ID de Persona' })
     @ApiResponse({ status: 200, description: 'Estudiante obtenido exitosamente.' })
     @ApiResponse({ status: 404, description: 'Estudiante no encontrado.' })
@@ -70,7 +75,7 @@ export class EstudiantesController {
     }
 
     @Patch(':id/documentos')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
+    @Roles(...ADMIN_ROLES)
     @UseInterceptors(
         FileFieldsInterceptor([
             { name: 'pdfMatricula', maxCount: 1 },
@@ -95,6 +100,7 @@ export class EstudiantesController {
     }
 
     @Get(':id')
+    @Roles(...ADMIN_ROLES)
     @ApiOperation({ summary: 'Obtener un estudiante por ID' })
     @ApiResponse({ status: 200, description: 'Estudiante obtenido exitosamente.' })
     @ApiResponse({ status: 404, description: 'Estudiante no encontrado.' })
@@ -103,7 +109,7 @@ export class EstudiantesController {
     }
 
     @Put(':id')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
+    @Roles(...ADMIN_ROLES, 'ESTUDIANTE')
     @ApiOperation({ summary: 'Actualizar estudiante existente' })
     @ApiResponse({ status: 200, description: 'Estudiante actualizado exitosamente.' })
     @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
@@ -119,7 +125,7 @@ export class EstudiantesController {
     }
 
     @Delete(':id')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
+    @Roles(...ADMIN_ROLES)
     @ApiOperation({ summary: 'Eliminar estudiante' })
     @ApiResponse({ status: 200, description: 'Estudiante eliminado exitosamente.' })
     @ApiResponse({ status: 404, description: 'Estudiante no encontrado.' })

@@ -46,6 +46,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { MailModule } from './modules/mail/mail.module';
 import { BloqueosHorarioModule } from './bloqueos-horario/bloqueos-horario.module';
 import { FormulariosModule } from './formularios/formularios.module';
+import { ReportesModule } from './reportes/reportes.module';
 
 @Module({
   imports: [
@@ -85,6 +86,7 @@ import { FormulariosModule } from './formularios/formularios.module';
     NotificationsModule,
     BloqueosHorarioModule,
     FormulariosModule,
+    ReportesModule,
   ],
   controllers: [
     AppController,

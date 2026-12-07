@@ -25,16 +25,18 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { ADMIN_ROLES, ALL_ROLES } from '../auth/constants/roles.constants';
 
 
 @ApiTags('Personas')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('personas')
 export class PersonasController {
   constructor(private readonly personasService: PersonasService) { }
 
   @Post()
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Crear nueva persona' })
   @ApiResponse({
     status: 201,
@@ -50,7 +52,7 @@ export class PersonasController {
   }
 
   @Get()
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ALL_ROLES)
   @ApiOperation({ summary: 'Obtener todas las personas' })
   @ApiResponse({
     status: 200,
@@ -61,7 +63,7 @@ export class PersonasController {
   }
 
   @Get('sin-usuario')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Obtener todas las personas sin cuenta de usuario' })
   @ApiResponse({
     status: 200,
@@ -72,7 +74,7 @@ export class PersonasController {
   }
 
   @Get('con-usuario')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ALL_ROLES)
   @ApiOperation({ summary: 'Obtener todas las personas con cuenta de usuario activa' })
   @ApiResponse({
     status: 200,
@@ -83,7 +85,7 @@ export class PersonasController {
   }
 
   @Get(':id')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Obtener una persona por ID' })
   @ApiResponse({ status: 200, description: 'Persona obtenida exitosamente.' })
   @ApiResponse({ status: 404, description: 'Persona no encontrada.' })
@@ -92,7 +94,7 @@ export class PersonasController {
   }
 
   @Put(':id')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Actualizar persona existente' })
   @ApiResponse({
     status: 200,
@@ -112,7 +114,6 @@ export class PersonasController {
 
   @Delete(':id')
   @Roles('SUPERUSUARIO')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiOperation({ summary: 'Eliminar persona' })
   @ApiResponse({ status: 200, description: 'Persona eliminada exitosamente.' })
   @ApiResponse({ status: 404, description: 'Persona no encontrada.' })
@@ -121,7 +122,7 @@ export class PersonasController {
   }
 
   @Patch(':id/status')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Actualizar estado de persona (activo/inactivo)' })
   @ApiResponse({ status: 200, description: 'Estado actualizado exitosamente.' })
   updateStatus(
@@ -132,7 +133,7 @@ export class PersonasController {
   }
 
   @Patch(':id/foto')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @UseInterceptors(FileInterceptor('foto'))
   @ApiOperation({ summary: 'Actualizar foto de perfil de una persona' })
   @ApiResponse({ status: 200, description: 'Foto actualizada exitosamente.' })

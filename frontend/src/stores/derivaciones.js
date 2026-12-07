@@ -31,7 +31,52 @@ export const useDerivacionesStore = defineStore('derivaciones', () => {
         }
     }
 
+    const fetchDerivacionesUsuario = async (idUsuario) => {
+        if (!idUsuario) return []
+        try {
+            const res = await fetch(`${API_BASE}/medical/derivaciones/usuario/${idUsuario}`, {
+                method: 'GET',
+                headers: authStore.authHeaders()
+            })
+            if (!res.ok) return []
+            return await res.json()
+        } catch (error) {
+            console.error('Error en fetchDerivacionesUsuario:', error)
+            return []
+        }
+    }
+
+    const crearDerivacion = async ({ idUsuario, idEspecialidad, idPersonaEmisor, motivoReferencia }) => {
+        try {
+            const res = await fetch(`${API_BASE}/medical/derivaciones`, {
+                method: 'POST',
+                headers: authStore.authHeaders(),
+                body: JSON.stringify({
+                    idUsuario: Number(idUsuario),
+                    idEspecialidad: Number(idEspecialidad),
+                    idPersonaEmisor: Number(idPersonaEmisor),
+                    ...(motivoReferencia?.trim() ? { motivoReferencia: motivoReferencia.trim() } : {})
+                })
+            })
+
+            if (!res.ok) {
+                const errorData = await res.json().catch(() => ({}))
+                let message = errorData.message || 'No se pudo registrar la derivación'
+                if (Array.isArray(message)) message = message.join('. ')
+                return { success: false, message }
+            }
+
+            const data = await res.json()
+            return { success: true, data }
+        } catch (error) {
+            console.error('Error en crearDerivacion:', error)
+            return { success: false, message: 'Error de conexión al registrar la derivación' }
+        }
+    }
+
     return {
-        verificarDerivacion
+        verificarDerivacion,
+        fetchDerivacionesUsuario,
+        crearDerivacion
     }
 })

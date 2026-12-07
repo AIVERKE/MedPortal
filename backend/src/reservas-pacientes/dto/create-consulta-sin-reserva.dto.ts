@@ -2,17 +2,23 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsOptional,
   IsString,
   IsDateString,
   Matches,
 } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateConsultaSinReservaDto {
-  @ApiProperty({ description: 'ID del usuario (paciente)', example: 1 })
-  @IsNotEmpty()
+  @ApiPropertyOptional({ description: 'ID del usuario (paciente)', example: 1 })
+  @IsOptional()
   @IsNumber()
-  idUsuario: number;
+  idUsuario?: number;
+
+  @ApiPropertyOptional({ description: 'ID de la persona (paciente)', example: 15 })
+  @IsOptional()
+  @IsInt()
+  idPersonaPaciente?: number;
 
   @ApiProperty({ description: 'ID de la especialidad médica', example: 2 })
   @IsNotEmpty()

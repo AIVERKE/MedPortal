@@ -9,19 +9,33 @@ import {
   ParseIntPipe,
   HttpCode,
   HttpStatus,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags, ApiParam } from '@nestjs/swagger';
+import { AuthGuard } from '@nestjs/passport';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+  ApiParam,
+} from '@nestjs/swagger';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { STAFF_ROLES } from '../../auth/constants/roles.constants';
 import { EmergenciasService } from './emergencias.service';
 import { CreateEmergenciaDto } from './dto/create-emergencia.dto';
 import { UpdateEmergenciaDto } from './dto/update-emergencia.dto';
 import { Emergencia } from './entities/emergencia.entity';
 
 @ApiTags('Emergencias')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('medical/emergencias')
 export class EmergenciasController {
   constructor(private readonly emergenciasService: EmergenciasService) { }
 
   @Post()
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   @ApiOperation({ summary: 'Crear un nuevo registro de emergencia' })
   @ApiResponse({
     status: 201,
@@ -37,6 +51,7 @@ export class EmergenciasController {
   }
 
   @Get()
+  @Roles(...STAFF_ROLES)
   @ApiOperation({
     summary: 'Obtener el listado de todas las emergencias registradas',
   })
@@ -50,6 +65,7 @@ export class EmergenciasController {
   }
 
   @Get(':id')
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Obtener el detalle de una emergencia por ID' })
   @ApiParam({ name: 'id', description: 'ID de la emergencia' })
   @ApiResponse({
@@ -63,6 +79,7 @@ export class EmergenciasController {
   }
 
   @Get('doctor/:idPersona')
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Obtener emergencias filtradas por persona (Doctor)' })
   @ApiParam({ name: 'idPersona', description: 'ID de la persona' })
   @ApiResponse({
@@ -78,6 +95,7 @@ export class EmergenciasController {
   }
 
   @Patch(':id')
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   @ApiOperation({ summary: 'Actualizar los datos de una emergencia' })
   @ApiParam({ name: 'id', description: 'ID de la emergencia' })
   @ApiResponse({
@@ -98,6 +116,7 @@ export class EmergenciasController {
   }
 
   @Delete(':id')
+  @Roles('DOCTOR', 'SUPERUSUARIO')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar una emergencia (Soft Delete)' })
   @ApiParam({ name: 'id', description: 'ID de la emergencia' })

@@ -7,12 +7,19 @@ import {
   NotFoundException,
   Put,
   Delete,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { CreateFechaCierre } from './dto/create_fecha_cierre/create_fecha_cierre';
 import { FechaCierreService } from './fecha_cierre.service';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ADMIN_ROLES, ALL_ROLES } from '../auth/constants/roles.constants';
 
 @ApiTags('Fechas de Cierre')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('fecha-cierre-reservas')
 export class FechaCierreController {
   //Declaramos el servicio en el constructor
@@ -27,6 +34,7 @@ export class FechaCierreController {
   })
   @ApiResponse({ status: 404, description: 'Fecha de cierre no encontrada.' })
   @Get(':id')
+  @Roles(...ALL_ROLES)
   async getFechaCierreById(@Param('id') id: string) {
     const fechaCierre = await this.fechaCierreService.findOne(+id);
     if (!fechaCierre) {
@@ -49,6 +57,7 @@ export class FechaCierreController {
     description: 'No se encontraron fechas de cierre.',
   })
   @Get('')
+  @Roles(...ALL_ROLES)
   async getAllFechasCierre() {
     const allFechasCierre = await this.fechaCierreService.findAll();
     return allFechasCierre;
@@ -62,6 +71,7 @@ export class FechaCierreController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Post()
+  @Roles(...ADMIN_ROLES)
   async postFechaCierre(@Body() dataFechaCierre: CreateFechaCierre) {
     return await this.fechaCierreService.create(dataFechaCierre);
   }
@@ -74,6 +84,7 @@ export class FechaCierreController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Put(':id')
+  @Roles(...ADMIN_ROLES)
   async updateFechaCierre(
     @Param('id') id: string,
     @Body() dataFechaCierre: Partial<CreateFechaCierre>,
@@ -88,6 +99,7 @@ export class FechaCierreController {
     description: 'Fecha de cierre eliminada exitosamente.',
   })
   @Delete(':id')
+  @Roles(...ADMIN_ROLES)
   async deleteFechaCierre(@Param('id') id: string) {
     if (await this.fechaCierreService.remove(+id)) {
       return { message: 'Fecha de cierre eliminada exitosamente.' };

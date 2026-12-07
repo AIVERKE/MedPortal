@@ -14,6 +14,7 @@ import {
   In,
   DataSource,
   EntityManager,
+  MoreThanOrEqual,
 } from 'typeorm';
 import { ReservaPaciente } from '../modules/appointments/entities/reserva-paciente.entity';
 import { ReservaPacienteCancelada } from '../modules/appointments/entities/reserva-paciente-canceladas.entity';
@@ -30,7 +31,11 @@ import { Usuario } from '../modules/users/entities/usuario.entity';
 import { DoctoresService } from '../doctores/doctores.service';
 import { NotificationsService } from '../modules/notifications/notifications.service';
 import { AsignacionDoctorConsultorio } from '../modules/medical/entities/asignacion-doctor-consultorio.entity';
+import { SuspensionTurnoDoctor } from '../modules/medical/entities/suspension-turno-doctor.entity';
 import { BloqueosHorarioService } from '../bloqueos-horario/bloqueos-horario.service';
+import { Derivacion } from '../modules/medical/entities/derivacion.entity';
+
+const DIAS_VIGENCIA_DERIVACION = 30;
 
 /** Estados que siguen ocupando cupo (solape / exclusion constraint). */
 const ESTADOS_OCUPAN_AGENDA = ['PENDIENTE', 'PRESENTE', 'ATRASO'] as const;
@@ -192,6 +197,26 @@ export class ReservasPacientesService {
           manager,
         );
 
+        const fechaLimiteDerivacion = new Date(
+          Date.now() - DIAS_VIGENCIA_DERIVACION * 24 * 60 * 60 * 1000,
+        );
+        const derivacionRepo = manager.getRepository(Derivacion);
+        const derivacionVigente = await derivacionRepo.findOne({
+          where: {
+            idUsuario,
+            idEspecialidad: especialidad.idEspecialidadMedica,
+            estado: 'PENDIENTE',
+            fechaEmision: MoreThanOrEqual(fechaLimiteDerivacion),
+          },
+          order: { fechaEmision: 'ASC' },
+        });
+
+        if (especialidad.visible && !omitirPoliticaReservas && !derivacionVigente) {
+          throw new BadRequestException(
+            'Esta especialidad requiere una derivación médica vigente para poder reservar.',
+          );
+        }
+
         const newReserva = manager.create(ReservaPaciente, {
           ...data,
           horaInicioCita: horaInicioNormalizada,
@@ -204,7 +229,15 @@ export class ReservasPacientesService {
           estado: 'PENDIENTE',
         });
 
-        return manager.save(ReservaPaciente, newReserva);
+        const saved = await manager.save(ReservaPaciente, newReserva);
+
+        if (derivacionVigente) {
+          derivacionVigente.estado = 'UTILIZADA';
+          derivacionVigente.idReserva = saved.idReservaPaciente;
+          await manager.save(Derivacion, derivacionVigente);
+        }
+
+        return saved;
       });
 
       // No notificar dentro de una TX abierta: el INSERT a notificaciones
@@ -219,11 +252,28 @@ export class ReservasPacientesService {
   }
 
   async createConsultaSinReserva(data: CreateConsultaSinReservaDto) {
-    const usuario = await this.usersService.findOneById(data.idUsuario);
-    if (!usuario)
-      throw new NotFoundException(
-        `Usuario con ID ${data.idUsuario} no encontrado.`,
+    let usuario;
+    if (data.idPersonaPaciente) {
+      usuario = await this.usersService.findOneByPersona(
+        data.idPersonaPaciente,
       );
+      if (!usuario) {
+        throw new NotFoundException(
+          'La persona seleccionada no tiene una cuenta de usuario asociada.',
+        );
+      }
+    } else if (data.idUsuario) {
+      usuario = await this.usersService.findOneById(data.idUsuario);
+      if (!usuario) {
+        throw new NotFoundException(
+          `Usuario con ID ${data.idUsuario} no encontrado.`,
+        );
+      }
+    } else {
+      throw new BadRequestException(
+        'Debe especificar idPersonaPaciente o idUsuario.',
+      );
+    }
 
     const especialidad = await this.especialidadService.findOne(
       data.idEspecialidad,
@@ -726,6 +776,42 @@ export class ReservasPacientesService {
       );
     }
 
+    // Verificar si los turnos que cubren este horario están suspendidos temporalmente en esa fecha
+    const suspensionRepo =
+      this.asignacionDoctorConsultorioRepository.manager.getRepository(
+        SuspensionTurnoDoctor,
+      );
+    const fechaCitaStr = String(fechaCita).slice(0, 10);
+    const suspensionesDoctor = await suspensionRepo.find({
+      where: {
+        doctorTitular: { idDoctor },
+        activo: true,
+      },
+      relations: ['asignacion'],
+    });
+    const turnosNoSuspendidos = turnosEnHorario.filter((t) => {
+      const susp = suspensionesDoctor.find(
+        (s) =>
+          Number(s.asignacion?.idAsignacionDoctoresConsultorio) ===
+            Number(t.idAsignacionDoctoresConsultorio) &&
+          String(s.fechaInicio).slice(0, 10) <= fechaCitaStr &&
+          fechaCitaStr <= String(s.fechaFin).slice(0, 10),
+      );
+      return !susp;
+    });
+    if (!turnosNoSuspendidos.length) {
+      const suspEjemplo = suspensionesDoctor.find((s) =>
+        turnosEnHorario.some(
+          (t) =>
+            Number(s.asignacion?.idAsignacionDoctoresConsultorio) ===
+            Number(t.idAsignacionDoctoresConsultorio),
+        ),
+      );
+      throw new BadRequestException(
+        `Las citas para este turno están suspendidas temporalmente${suspEjemplo?.fechaFin ? ` hasta el ${String(suspEjemplo.fechaFin).slice(0, 10)}` : ''}.`,
+      );
+    }
+
     const turnosConDuracion = turnosEnHorario.filter((asignacion) => {
       const duracionAsig = Number(asignacion.duracionCita);
       return Number.isFinite(duracionAsig) && duracionAsig > 0;
@@ -887,6 +973,12 @@ export class ReservasPacientesService {
       estado: 'CANCELADA',
     });
 
+    const derivacionRepo = this.dataSource.getRepository(Derivacion);
+    await derivacionRepo.update(
+      { idReserva: id, estado: 'UTILIZADA' },
+      { estado: 'PENDIENTE', idReserva: null },
+    );
+
     await this.detachNotificationsAndDeleteReserva(id);
     const savedCancelada =
       await this.reservaPacienteCanceladaRepository.save(reservaCancelada);
@@ -936,12 +1028,6 @@ export class ReservasPacientesService {
         ? reserva.fechaCita.toISOString().split('T')[0]
         : String(reserva.fechaCita).split('T')[0];
 
-    if (fechaLlegada !== citaStr) {
-      throw new BadRequestException(
-        `La fecha actual del servidor (${fechaLlegada}) no coincide con la fecha de la cita (${citaStr}).`,
-      );
-    }
-
     if (reserva.estado === 'A-SIN-RESERVA') {
       throw new BadRequestException(
         'Esta es una consulta sin reserva, ya está marcada como presente/atendida.',
@@ -952,13 +1038,18 @@ export class ReservasPacientesService {
     const inicioMin = this.toMinutes(reserva.horaInicioCita);
     const finMin = this.toMinutes(reserva.horaFinCita);
 
-    if (llegadaMin < inicioMin || llegadaMin > finMin) {
-      throw new BadRequestException(
-        `La hora actual (${horaLlegada}) está fuera del horario de la cita (${reserva.horaInicioCita} - ${reserva.horaFinCita}).`,
-      );
-    }
+    // Registrar fecha y hora real en que el médico inicia la atención
+    reserva.fechaAtendido = fechaLlegada as any;
+    reserva.horaAtendido = horaLlegada;
 
-    reserva.estado = 'PRESENTE';
+    // Si se marca dentro de [horaInicio - 30 min, horaFin] del mismo día, queda en PRESENTE
+    // y el scheduler la cerrará a ATENDIDO al llegar horaFin. Fuera de esa franja pasa directo a A-FUERA-HORARIO.
+    const dentroFranja =
+      fechaLlegada === citaStr &&
+      llegadaMin >= inicioMin - 30 &&
+      llegadaMin <= finMin;
+
+    reserva.estado = dentroFranja ? 'PRESENTE' : 'A-FUERA-HORARIO';
     return await this.reservaPacienteRepository.save(reserva);
   }
 
@@ -1005,7 +1096,9 @@ export class ReservasPacientesService {
     }
 
     reserva.estado = 'ABANDONO';
-    return await this.reservaPacienteRepository.save(reserva);
+    const saved = await this.reservaPacienteRepository.save(reserva);
+    await this.notificationsService.notifyReservationMissed(saved, 'ABANDONO');
+    return saved;
   }
 
   async markAsAttended(id: number, data: AtenderReservaDto) {
@@ -1158,6 +1251,12 @@ export class ReservasPacientesService {
       estado: 'CANCELADA',
     });
 
+    const derivacionRepo = this.dataSource.getRepository(Derivacion);
+    await derivacionRepo.update(
+      { idReserva: id, estado: 'UTILIZADA' },
+      { estado: 'PENDIENTE', idReserva: null },
+    );
+
     await this.detachNotificationsAndDeleteReserva(id);
     const savedCancelada =
       await this.reservaPacienteCanceladaRepository.save(reservaCancelada);
@@ -1205,7 +1304,65 @@ export class ReservasPacientesService {
       { estado: 'ATRASO' },
     );
 
+    const updatedReservas = await this.reservaPacienteRepository.find({
+      where: { idReservaPaciente: In(ids) },
+      relations: [
+        'usuario',
+        'usuario.persona',
+        'doctor',
+        'doctor.persona',
+        'especialidad',
+        'posta',
+      ],
+    });
+    for (const r of updatedReservas) {
+      await this.notificationsService.notifyReservationMissed(r, 'ATRASO');
+    }
+
     return ids.length;
+  }
+
+  /**
+   * Pasa a ATENDIDO las reservas que estuvieron en PRESENTE cuya fecha+horaFin ya llegó o pasó (America/La_Paz).
+   */
+  async markPresentesAtHoraFinAsAtendido(): Promise<number> {
+    const presentes = await this.reservaPacienteRepository.find({
+      where: { estado: 'PRESENTE' },
+      select: [
+        'idReservaPaciente',
+        'fechaCita',
+        'horaFinCita',
+        'fechaAtendido',
+        'horaAtendido',
+        'estado',
+      ],
+    });
+
+    const nowMs = Date.now();
+    const toUpdate: ReservaPaciente[] = [];
+
+    for (const reserva of presentes) {
+      if (!reserva.horaFinCita) continue;
+      const finMs = this.parseCitaDateTimeMs(
+        reserva.fechaCita,
+        reserva.horaFinCita,
+      );
+      if (finMs != null && nowMs >= finMs) {
+        reserva.estado = 'ATENDIDO';
+        if (!reserva.fechaAtendido && reserva.fechaCita) {
+          reserva.fechaAtendido = reserva.fechaCita as any;
+        }
+        if (!reserva.horaAtendido && reserva.horaFinCita) {
+          reserva.horaAtendido = reserva.horaFinCita;
+        }
+        toUpdate.push(reserva);
+      }
+    }
+
+    if (toUpdate.length === 0) return 0;
+
+    await this.reservaPacienteRepository.save(toUpdate);
+    return toUpdate.length;
   }
 
   /** Interpreta fecha+hora de cita en America/La_Paz (UTC-4, sin DST). */

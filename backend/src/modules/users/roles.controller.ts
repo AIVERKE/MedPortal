@@ -12,6 +12,7 @@ import { RolesService } from './roles.service';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { RolesGuard } from '../../auth/guards/roles.guard';
+import { ADMIN_ROLES } from '../../auth/constants/roles.constants';
 
 @ApiTags('Roles')
 @ApiBearerAuth()
@@ -20,12 +21,16 @@ export class RolesController {
     constructor(private readonly rolesService: RolesService) { }
 
     @Get()
+    @Roles(...ADMIN_ROLES)
+    @UseGuards(RolesGuard)
     @ApiOperation({ summary: 'Obtener todos los roles' })
     findAll() {
         return this.rolesService.findAll();
     }
 
     @Get(':id')
+    @Roles(...ADMIN_ROLES)
+    @UseGuards(RolesGuard)
     @ApiOperation({ summary: 'Obtener un rol por ID' })
     findOne(@Param('id') id: string) {
         return this.rolesService.findOne(+id);

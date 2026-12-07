@@ -1,40 +1,72 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { ConfigService } from '@nestjs/config';
+import { In, Repository } from 'typeorm';
 import { ReservaPaciente } from '../appointments/entities/reserva-paciente.entity';
+import { AsignacionDoctorConsultorio } from '../medical/entities/asignacion-doctor-consultorio.entity';
 import { NotificationsService } from './notifications.service';
-import { NotificationType } from './enums/notification-type.enum';
 import { UsuariosService } from '../../usuarios/usuarios.service';
 import {
   formatLaPazDateKey,
+  getLaPazDateParts,
   normalizeDateStr,
   parseAppointmentDateTime,
   isWithinWindow,
 } from './utils/notification-date.util';
 
+const DIAS_SEMANA_KEY = [
+  'DOMINGO',
+  'LUNES',
+  'MARTES',
+  'MIERCOLES',
+  'JUEVES',
+  'VIERNES',
+  'SABADO',
+];
+
+function parseTimeToMinutes(timeStr: string | null | undefined): number | null {
+  if (!timeStr) return null;
+  const parts = String(timeStr).split(':');
+  if (parts.length < 2) return null;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+function normalizeDiasSemana(dias: string | null | undefined): string[] {
+  if (!dias) return [];
+  return dias
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .split(',')
+    .map((d) => d.trim())
+    .filter(Boolean);
+}
+
 @Injectable()
 export class NotificationsSchedulerService {
   private readonly logger = new Logger(NotificationsSchedulerService.name);
+  private running = false;
 
   constructor(
     @InjectRepository(ReservaPaciente)
     private readonly reservaRepository: Repository<ReservaPaciente>,
+    @InjectRepository(AsignacionDoctorConsultorio)
+    private readonly asignacionRepository: Repository<AsignacionDoctorConsultorio>,
     private readonly notificationsService: NotificationsService,
     private readonly usuariosService: UsuariosService,
-    private readonly configService: ConfigService,
   ) {}
 
-  private getWindowMinutes(): number {
-    return (
-      this.configService.get<number>('NOTIFICATION_POLL_WINDOW_MINUTES') ?? 15
-    );
-  }
-
-  private async loadPendingReservas(): Promise<ReservaPaciente[]> {
+  private async loadUpcomingPendingReservas(
+    dateKeys: string[],
+  ): Promise<ReservaPaciente[]> {
     return this.reservaRepository.find({
-      where: { estado: 'PENDIENTE' },
+      where: {
+        estado: 'PENDIENTE',
+        fechaCita: In(dateKeys) as any,
+      },
       relations: [
         'usuario',
         'usuario.persona',
@@ -46,11 +78,38 @@ export class NotificationsSchedulerService {
     });
   }
 
-  @Cron('0 */15 * * * *')
-  async processHourlyReminders(): Promise<void> {
-    const windowMinutes = this.getWindowMinutes();
-    const now = Date.now();
-    const reservas = await this.loadPendingReservas();
+  @Cron('0 * * * * *')
+  async processMinuteNotifications(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+
+    try {
+      const nowDate = new Date();
+      const nowMs = nowDate.getTime();
+      const todayKey = formatLaPazDateKey(nowDate);
+      const tomorrowKey = formatLaPazDateKey(
+        new Date(nowMs + 24 * 60 * 60 * 1000),
+      );
+
+      const reservas = await this.loadUpcomingPendingReservas([
+        todayKey,
+        tomorrowKey,
+      ]);
+
+      await this.processAppointmentReminders(reservas, nowMs);
+      await this.processDoctorMidShiftNotifications(nowDate, todayKey);
+    } catch (err) {
+      this.logger.error('Error en NotificationsSchedulerService', err);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async processAppointmentReminders(
+    reservas: ReservaPaciente[],
+    nowMs: number,
+  ): Promise<void> {
+    const windowMinutes = 2;
 
     for (const reserva of reservas) {
       const appointmentMs = parseAppointmentDateTime(
@@ -60,22 +119,36 @@ export class NotificationsSchedulerService {
       if (!appointmentMs) continue;
 
       const idPaciente = reserva.usuario?.idUsuario;
-      if (!idPaciente) continue;
 
-      const reminder24hTarget = appointmentMs - 24 * 60 * 60 * 1000;
-      if (isWithinWindow(reminder24hTarget, now, windowMinutes)) {
-        await this.notificationsService.notifyReminder24h(
-          reserva,
-          'paciente',
-          idPaciente,
-        );
+      // Paciente: 24 horas antes
+      if (idPaciente) {
+        const target24h = appointmentMs - 24 * 60 * 60 * 1000;
+        if (isWithinWindow(target24h, nowMs, windowMinutes)) {
+          await this.notificationsService.notifyReminder24h(
+            reserva,
+            'paciente',
+            idPaciente,
+          );
+        }
+      }
+
+      // Paciente y Doctor: 10 minutos antes
+      const target10m = appointmentMs - 10 * 60 * 1000;
+      if (isWithinWindow(target10m, nowMs, windowMinutes)) {
+        if (idPaciente) {
+          await this.notificationsService.notifyReminder10m(
+            reserva,
+            'paciente',
+            idPaciente,
+          );
+        }
 
         const idPersonaDoctor = reserva.doctor?.persona?.idPersona;
         if (idPersonaDoctor) {
           const doctorUsuario =
             await this.usuariosService.findOneByPersona(idPersonaDoctor);
           if (doctorUsuario && !doctorUsuario.deletedAt) {
-            await this.notificationsService.notifyReminder24h(
+            await this.notificationsService.notifyReminder10m(
               reserva,
               'doctor',
               doctorUsuario.idUsuario,
@@ -83,140 +156,79 @@ export class NotificationsSchedulerService {
           }
         }
       }
-
-      const reminder1hTarget = appointmentMs - 60 * 60 * 1000;
-      if (isWithinWindow(reminder1hTarget, now, windowMinutes)) {
-        const msgPaciente = this.notificationsService.buildMessage(
-          reserva,
-          NotificationType.CITA_RECORDATORIO_1H,
-          'paciente',
-        );
-        await this.notificationsService.createIfNotExists({
-          idUsuario: idPaciente,
-          tipo: NotificationType.CITA_RECORDATORIO_1H,
-          titulo: msgPaciente.titulo,
-          mensaje: msgPaciente.mensaje,
-          idReservaPaciente: reserva.idReservaPaciente,
-          metadata: msgPaciente.metadata,
-          claveDedup: this.notificationsService.buildDedupKey(
-            NotificationType.CITA_RECORDATORIO_1H,
-            reserva.idReservaPaciente,
-            idPaciente,
-          ),
-        });
-
-        const idPersonaDoctor = reserva.doctor?.persona?.idPersona;
-        if (idPersonaDoctor) {
-          const doctorUsuario =
-            await this.usuariosService.findOneByPersona(idPersonaDoctor);
-          if (doctorUsuario && !doctorUsuario.deletedAt) {
-            const msgDoctor = this.notificationsService.buildMessage(
-              reserva,
-              NotificationType.CITA_RECORDATORIO_1H,
-              'doctor',
-            );
-            await this.notificationsService.createIfNotExists({
-              idUsuario: doctorUsuario.idUsuario,
-              tipo: NotificationType.CITA_RECORDATORIO_1H,
-              titulo: msgDoctor.titulo,
-              mensaje: msgDoctor.mensaje,
-              idReservaPaciente: reserva.idReservaPaciente,
-              metadata: msgDoctor.metadata,
-              claveDedup: this.notificationsService.buildDedupKey(
-                NotificationType.CITA_RECORDATORIO_1H,
-                reserva.idReservaPaciente,
-                doctorUsuario.idUsuario,
-              ),
-            });
-          }
-        }
-      }
     }
-
-    this.logger.debug(
-      `Procesados recordatorios 24h/1h para ${reservas.length} reservas pendientes`,
-    );
   }
 
-  @Cron('0 0 8 * * *', { timeZone: 'America/La_Paz' })
-  async processMorningReminders(): Promise<void> {
-    const fechaKey = formatLaPazDateKey();
-    const reservas = await this.loadPendingReservas();
-    const citasHoy = reservas.filter(
-      (r) => normalizeDateStr(r.fechaCita) === fechaKey,
-    );
+  private async processDoctorMidShiftNotifications(
+    nowDate: Date,
+    todayKey: string,
+  ): Promise<void> {
+    const { year, month, day, hour, minute } = getLaPazDateParts(nowDate);
+    const nowMin = hour * 60 + minute;
+    const dayIndex = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    const todayDayName = DIAS_SEMANA_KEY[dayIndex];
 
-    for (const reserva of citasHoy) {
-      const idPaciente = reserva.usuario?.idUsuario;
-      if (!idPaciente) continue;
+    const asignaciones = await this.asignacionRepository.find({
+      where: { activo: true },
+      relations: ['doctor', 'doctor.persona'],
+    });
 
-      const msg = this.notificationsService.buildMessage(
-        reserva,
-        NotificationType.CITA_RECORDATORIO_DIA,
-        'paciente',
-      );
-      await this.notificationsService.createIfNotExists({
-        idUsuario: idPaciente,
-        tipo: NotificationType.CITA_RECORDATORIO_DIA,
-        titulo: msg.titulo,
-        mensaje: msg.mensaje,
-        idReservaPaciente: reserva.idReservaPaciente,
-        metadata: msg.metadata,
-        claveDedup: this.notificationsService.buildDedupKey(
-          NotificationType.CITA_RECORDATORIO_DIA,
-          reserva.idReservaPaciente,
-          idPaciente,
-        ),
-      });
-    }
+    const dueAsignaciones = asignaciones.filter((asig) => {
+      if (asig.fechaInicio && normalizeDateStr(asig.fechaInicio) > todayKey) {
+        return false;
+      }
+      const dias = normalizeDiasSemana(asig.diasSemana);
+      if (dias.length > 0 && !dias.includes(todayDayName)) {
+        return false;
+      }
+      const startMin = parseTimeToMinutes(asig.horaInicio);
+      const endMin = parseTimeToMinutes(asig.horaFin);
+      if (startMin === null || endMin === null || endMin <= startMin) {
+        return false;
+      }
+      const midMin = Math.round((startMin + endMin) / 2);
+      return Math.abs(nowMin - midMin) <= 1;
+    });
 
-    const porDoctor = new Map<number, ReservaPaciente[]>();
-    for (const reserva of citasHoy) {
-      const idDoctor = reserva.doctor?.idDoctor;
+    if (dueAsignaciones.length === 0) return;
+
+    const reservasHoy = await this.reservaRepository.find({
+      where: {
+        fechaCita: todayKey as any,
+        estado: In(['PENDIENTE', 'PRESENTE']) as any,
+      },
+      relations: ['doctor'],
+    });
+
+    const countByDoctor = new Map<number, number>();
+    for (const r of reservasHoy) {
+      const idDoctor = r.doctor?.idDoctor;
       if (!idDoctor) continue;
-      const list = porDoctor.get(idDoctor) ?? [];
-      list.push(reserva);
-      porDoctor.set(idDoctor, list);
+      countByDoctor.set(idDoctor, (countByDoctor.get(idDoctor) ?? 0) + 1);
     }
 
-    for (const [idDoctor, citas] of porDoctor) {
-      const idPersonaDoctor = citas[0]?.doctor?.persona?.idPersona;
-      if (!idPersonaDoctor) continue;
+    for (const asig of dueAsignaciones) {
+      const idDoctor = asig.doctor?.idDoctor;
+      const idPersona = asig.doctor?.persona?.idPersona;
+      if (!idDoctor || !idPersona) continue;
 
       const doctorUsuario =
-        await this.usuariosService.findOneByPersona(idPersonaDoctor);
+        await this.usuariosService.findOneByPersona(idPersona);
       if (!doctorUsuario || doctorUsuario.deletedAt) continue;
 
-      const summary = this.notificationsService.buildDoctorDailySummary(
-        citas.sort((a, b) =>
-          (a.horaInicioCita ?? '').localeCompare(b.horaInicioCita ?? ''),
-        ),
-        fechaKey,
+      const restantes = countByDoctor.get(idDoctor) ?? 0;
+      await this.notificationsService.notifyDoctorMidShiftRemaining(
+        doctorUsuario.idUsuario,
+        idDoctor,
+        asig.idAsignacionDoctoresConsultorio,
+        todayKey,
+        restantes,
       );
-
-      await this.notificationsService.createIfNotExists({
-        idUsuario: doctorUsuario.idUsuario,
-        tipo: NotificationType.DOCTOR_RESUMEN_DIARIO,
-        titulo: summary.titulo,
-        mensaje: summary.mensaje,
-        metadata: summary.metadata,
-        claveDedup: this.notificationsService.buildDedupKey(
-          NotificationType.DOCTOR_RESUMEN_DIARIO,
-          null,
-          doctorUsuario.idUsuario,
-          `${idDoctor}:${fechaKey}`,
-        ),
-      });
     }
-
-    this.logger.log(
-      `Recordatorios matutinos: ${citasHoy.length} citas, ${porDoctor.size} doctores`,
-    );
   }
 
   /** Expuesto para pruebas manuales en desarrollo */
   async runAllRemindersNow(): Promise<void> {
-    await this.processHourlyReminders();
-    await this.processMorningReminders();
+    await this.processMinuteNotifications();
   }
 }

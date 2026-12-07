@@ -7,13 +7,20 @@ import {
   NotFoundException,
   Put,
   Delete,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { CreateConsultorioEspecialidad } from './dto/create-consultorio-especialidad/create-consultorio-especialidad';
 import { ConsultorioEspecialidadService } from './consultorio-especialidad.service';
 import { ReservasPacientesService } from '../reservas-pacientes/reservas-pacientes.service';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ADMIN_ROLES, STAFF_ROLES } from '../auth/constants/roles.constants';
 
 @ApiTags('Consultorios Especialidad')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('consultorio-especialidad')
 export class ConsultorioEspecialidadController {
   //Declaramos el servicio en el constructor
@@ -30,6 +37,7 @@ export class ConsultorioEspecialidadController {
   })
   @ApiResponse({ status: 404, description: 'Consultorio no encontrado.' })
   @Get(':id/reservas')
+  @Roles(...STAFF_ROLES)
   async getReservasByConsultorio(@Param('id') id: string) {
     const consultorio = await this.consultorioEspecialidadService.findOne(+id);
     return await this.reservasService.findByPostaAndEspecialidad(
@@ -50,6 +58,7 @@ export class ConsultorioEspecialidadController {
     description: 'Consultorio especialidad no encontrado.',
   })
   @Get(':id')
+  @Roles(...STAFF_ROLES)
   async getConsultorioEspecialidadById(@Param('id') id: string) {
     return await this.consultorioEspecialidadService.findOne(+id);
   }
@@ -66,6 +75,7 @@ export class ConsultorioEspecialidadController {
     description: 'No se encontraron consultorios especialidad.',
   })
   @Get('')
+  @Roles(...STAFF_ROLES)
   async getAllConsultoriosEspecialidad() {
     return await this.consultorioEspecialidadService.findAll();
   }
@@ -78,6 +88,7 @@ export class ConsultorioEspecialidadController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Post()
+  @Roles(...ADMIN_ROLES)
   async postConsultorioEspecialidad(
     @Body() dataConsultorioEspecialidad: CreateConsultorioEspecialidad,
   ) {
@@ -94,6 +105,7 @@ export class ConsultorioEspecialidadController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Put(':id')
+  @Roles(...ADMIN_ROLES)
   async updateConsultorioEspecialidad(
     @Param('id') id: string,
     @Body() dataConsultorioEspecialidad: Partial<CreateConsultorioEspecialidad>,
@@ -115,6 +127,7 @@ export class ConsultorioEspecialidadController {
     description: 'Consultorio especialidad no encontrado.',
   })
   @Delete(':id')
+  @Roles(...ADMIN_ROLES)
   async deleteConsultorioEspecialidad(@Param('id') id: string) {
     if (await this.consultorioEspecialidadService.remove(+id)) {
       return { message: 'Consultorio especialidad eliminado exitosamente.' };

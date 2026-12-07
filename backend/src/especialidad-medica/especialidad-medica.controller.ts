@@ -7,13 +7,20 @@ import {
   NotFoundException,
   Put,
   Delete,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { CreateEspecialidadMedica } from './dto/create-especialidad-medica/create-especialidad-medica';
 import { EspecialidadMedicaService } from './especialidad-medica.service';
-import { ApiTags, ApiResponse, ApiOperation } from '@nestjs/swagger';
+import { ApiTags, ApiResponse, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ADMIN_ROLES, ALL_ROLES } from '../auth/constants/roles.constants';
 
 @ApiTags('Especialidades Médicas')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('especialidad-medica')
 export class EspecialidadMedicaController {
   //Declaramos el servicio en el constructor
@@ -33,6 +40,7 @@ export class EspecialidadMedicaController {
     description: 'Especialidad médica no encontrada.',
   })
   @Get(':id')
+  @Roles(...ALL_ROLES)
   async getEspecialidadMedicaById(@Param('id') id: string) {
     return await this.especialidadMedicaService.findOne(+id);
   }
@@ -67,6 +75,7 @@ export class EspecialidadMedicaController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Post()
+  @Roles(...ADMIN_ROLES)
   async postEspecialidadMedica(
     @Body() dataEspecialidadMedica: CreateEspecialidadMedica,
   ) {
@@ -81,6 +90,7 @@ export class EspecialidadMedicaController {
   })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
   @Put(':id')
+  @Roles(...ADMIN_ROLES)
   async updateEspecialidadMedica(
     @Param('id') id: string,
     @Body() dataEspecialidadMedica: Partial<CreateEspecialidadMedica>,
@@ -98,6 +108,7 @@ export class EspecialidadMedicaController {
     description: 'Especialidad médica eliminada exitosamente.',
   })
   @Delete(':id')
+  @Roles(...ADMIN_ROLES)
   async deleteEspecialidadMedica(@Param('id') id: string) {
     await this.especialidadMedicaService.remove(+id);
     return { message: 'Especialidad médica eliminada exitosamente.' };

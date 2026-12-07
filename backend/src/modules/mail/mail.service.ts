@@ -194,6 +194,200 @@ export class MailService {
     });
   }
 
+  async sendAppointmentLocationChanged(
+    to: string,
+    ctx: AppointmentMailContext & { nuevoConsultorio?: string },
+  ): Promise<boolean> {
+    const ubicacionCompleta = ctx.nuevoConsultorio
+      ? `${ctx.posta} – ${ctx.nuevoConsultorio}`
+      : ctx.posta;
+    return this.sendMail({
+      to,
+      subject: `Actualización de consultorio para tu cita médica — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Actualización de consultorio médico',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te informamos que, por motivos administrativos, el consultorio asignado para tu cita con el/la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> (<strong>${this.esc(ctx.especialidad)}</strong>) ha sido trasladado.</p>
+        <p><strong>Tu cita se mantiene confirmada para el mismo día y hora:</strong></p>
+        ${this.appointmentDetails(ctx)}
+        <p><strong>Nueva ubicación:</strong> ${this.esc(ubicacionCompleta)}</p>
+        <p style="color:#555;font-size:13px;">Agradecemos tu comprensión y te esperamos en la nueva ubicación.</p>`,
+      ),
+      text: `Actualización de consultorio: Tu cita con Dr./Dra. ${ctx.doctorNombre} (${ctx.especialidad}) se mantiene confirmada para el ${ctx.fecha} a las ${ctx.hora}. Nueva ubicación: ${ubicacionCompleta}.`,
+    });
+  }
+
+  async sendAppointmentLocationStartReminder(
+    to: string,
+    ctx: AppointmentMailContext & {
+      fechaInicio: string;
+      nuevoConsultorio?: string;
+    },
+  ): Promise<boolean> {
+    const ubicacionCompleta = ctx.nuevoConsultorio
+      ? `${ctx.posta} – ${ctx.nuevoConsultorio}`
+      : ctx.posta;
+    return this.sendMail({
+      to,
+      subject: `Recordatorio: Nuevo consultorio de atención a partir de hoy — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Recordatorio de traslado de consultorio',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te recordamos que <strong>a partir de hoy, ${this.esc(ctx.fechaInicio)}</strong>, las consultas del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> (<strong>${this.esc(ctx.especialidad)}</strong>) se realizan en su nueva ubicación:</p>
+        <p><strong>Ubicación vigente:</strong> ${this.esc(ubicacionCompleta)}</p>
+        ${this.appointmentDetails(ctx)}
+        <p style="color:#555;font-size:13px;">Por favor, toma en cuenta este cambio al momento de asistir a tu consulta.</p>`,
+      ),
+      text: `Recordatorio: A partir de hoy ${ctx.fechaInicio}, las consultas de Dr./Dra. ${ctx.doctorNombre} (${ctx.especialidad}) se realizan en ${ubicacionCompleta}. Tu próxima cita es el ${ctx.fecha} a las ${ctx.hora}.`,
+    });
+  }
+
+  async sendAppointmentDoctorChanged(
+    to: string,
+    ctx: AppointmentMailContext & {
+      doctorAnteriorNombre: string;
+      esTemporal?: boolean;
+      requiereReagendar?: boolean;
+    },
+  ): Promise<boolean> {
+    const notaExtra = ctx.requiereReagendar
+      ? `<p style="color:#e65100;font-weight:bold;">Nota: Esta cita quedó fuera del horario habitual del nuevo médico asignado, por lo que podría ser reagendada.</p>`
+      : '';
+    const tipoTexto = ctx.esTemporal
+      ? 'por cobertura temporal'
+      : 'por suspensión de turno';
+    return this.sendMail({
+      to,
+      subject: `Actualización de médico para tu cita — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Actualización de médico asignado',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te informamos que, ${tipoTexto}, tu cita originalmente programada con el/la <strong>Dr./Dra. ${this.esc(ctx.doctorAnteriorNombre)}</strong> será atendida por el/la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong>.</p>
+        <p><strong>Tu cita se mantiene para el mismo día y hora:</strong></p>
+        ${this.appointmentDetails(ctx)}
+        ${notaExtra}`,
+      ),
+      text: `Actualización de cita: Tu cita del ${ctx.fecha} a las ${ctx.hora} ahora será atendida por Dr./Dra. ${ctx.doctorNombre} en ${ctx.posta}.`,
+    });
+  }
+
+  async sendAppointmentCancelledByCollision(
+    to: string,
+    ctx: AppointmentMailContext & { motivo: string },
+  ): Promise<boolean> {
+    return this.sendMail({
+      to,
+      subject: `Cita cancelada por reorganización de agenda — ${ctx.fecha} ${ctx.hora}`,
+      html: this.wrapHtml(
+        'Cita cancelada',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Lamentamos informarte que tu cita del <strong>${this.esc(ctx.fecha)}</strong> a las <strong>${this.esc(ctx.hora)}</strong> con el/la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> tuvo que ser cancelada.</p>
+        <p><strong>Motivo:</strong> ${this.esc(ctx.motivo)}</p>
+        <p>Por favor, ingresa a <strong>MedPortal</strong> para agendar una nueva cita en el horario disponible de tu preferencia.</p>`,
+      ),
+      text: `Cita cancelada (${ctx.fecha} ${ctx.hora}): ${ctx.motivo}. Puedes agendar una nueva cita en MedPortal.`,
+    });
+  }
+
+  async sendDoctorAppointmentsMigratedNotice(
+    to: string,
+    ctx: {
+      doctorDestinoNombre: string;
+      doctorOrigenNombre: string;
+      cantidad: number;
+      esTemporal?: boolean;
+      fechaInicio?: string;
+      fechaFin?: string;
+      motivo?: string;
+    },
+  ): Promise<boolean> {
+    const titulo = ctx.esTemporal
+      ? 'Asignación de reemplazo temporal'
+      : 'Citas migradas a tu agenda';
+    const cuerpo = ctx.esTemporal
+      ? `<p>Estimado/a <strong>Dr./Dra. ${this.esc(ctx.doctorDestinoNombre)}</strong>,</p>
+        <p>Se te ha asignado como médico reemplazante del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorOrigenNombre)}</strong> del <strong>${this.esc(ctx.fechaInicio || '')}</strong> al <strong>${this.esc(ctx.fechaFin || '')}</strong>.</p>
+        ${ctx.motivo ? `<p><strong>Motivo:</strong> ${this.esc(ctx.motivo)}</p>` : ''}
+        <p>Se han trasladado <strong>${ctx.cantidad}</strong> cita(s) pendiente(s) a tu agenda para dicho período.</p>`
+      : `<p>Estimado/a <strong>Dr./Dra. ${this.esc(ctx.doctorDestinoNombre)}</strong>,</p>
+        <p>Te informamos que se han agregado <strong>${ctx.cantidad}</strong> cita(s) pendiente(s) a tu turno, provenientes del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorOrigenNombre)}</strong>.</p>
+        <p>Puedes revisarlas directamente en tu agenda semanal de MedPortal.</p>`;
+    return this.sendMail({
+      to,
+      subject: `${titulo} — MedPortal UMSA`,
+      html: this.wrapHtml(titulo, cuerpo),
+      text: `${titulo}: Se han agregado ${ctx.cantidad} cita(s) de Dr./Dra. ${ctx.doctorOrigenNombre} a tu agenda.`,
+    });
+  }
+
+  async sendTemporarySuspensionCancelledToPatient(
+    to: string,
+    ctx: AppointmentMailContext & {
+      fechaVuelta: string;
+      conRecordatorioCita: boolean;
+    },
+  ): Promise<boolean> {
+    const recordatorioHtml = ctx.conRecordatorioCita
+      ? `<p><strong>Recordatorio de tu cita confirmada:</strong></p>${this.appointmentDetails(ctx)}`
+      : '';
+    const recordatorioText = ctx.conRecordatorioCita
+      ? ` Recordatorio de tu cita: ${ctx.fecha} a las ${ctx.hora} en ${ctx.posta}.`
+      : '';
+
+    return this.sendMail({
+      to,
+      subject: `Reincorporación de médico titular — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Fin anticipado de suspensión temporal',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Te informamos que la suspensión temporal del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorNombre)}</strong> finaliza el día de hoy. A partir de mañana <strong>${this.esc(ctx.fechaVuelta)}</strong>, el médico titular vuelve a atender en su consultorio habitual.</p>
+        ${recordatorioHtml}`,
+      ),
+      text: `Aviso: La suspensión temporal de Dr./Dra. ${ctx.doctorNombre} termina hoy. Desde mañana ${ctx.fechaVuelta} vuelve a su consultorio.${recordatorioText}`,
+    });
+  }
+
+  async sendTemporarySuspensionCancelledToReplacement(
+    to: string,
+    ctx: {
+      doctorReemplazoNombre: string;
+      doctorTitularNombre: string;
+      fechaVuelta: string;
+      citasDevueltas: number;
+    },
+  ): Promise<boolean> {
+    return this.sendMail({
+      to,
+      subject: `Fin anticipado de reemplazo temporal — MedPortal UMSA`,
+      html: this.wrapHtml(
+        'Fin de cobertura temporal',
+        `<p>Estimado/a <strong>Dr./Dra. ${this.esc(ctx.doctorReemplazoNombre)}</strong>,</p>
+        <p>Te informamos que la suspensión temporal del/de la <strong>Dr./Dra. ${this.esc(ctx.doctorTitularNombre)}</strong> finaliza el día de hoy, retomando su consultorio a partir de mañana <strong>${this.esc(ctx.fechaVuelta)}</strong>.</p>
+        <p>Se han devuelto <strong>${ctx.citasDevueltas}</strong> cita(s) pendiente(s) a partir de mañana a la agenda del médico titular.</p>`,
+      ),
+      text: `Fin de reemplazo temporal: Dr./Dra. ${ctx.doctorTitularNombre} retoma su consultorio desde mañana ${ctx.fechaVuelta}. Se devolvieron ${ctx.citasDevueltas} cita(s) a su agenda.`,
+    });
+  }
+
+  async sendAppointmentShiftChangedPending(
+    to: string,
+    ctx: AppointmentMailContext,
+  ): Promise<boolean> {
+    return this.sendMail({
+      to,
+      subject: `Aviso importante: cambio de turno del médico — ${ctx.fecha} ${ctx.hora}`,
+      html: this.wrapHtml(
+        'Aviso de cambio de turno',
+        `<p>Estimado/a <strong>${this.esc(ctx.pacienteNombre)}</strong>,</p>
+        <p>Le comunicamos que el Dr. <strong>${this.esc(ctx.doctorNombre)}</strong> ha cambiado su turno de atención.</p>
+        <p>Su cita originalmente programada para el <strong>${this.esc(ctx.fecha)}</strong> a las <strong>${this.esc(ctx.hora)}</strong> será <strong>reagendada lo más antes posible</strong> por nuestro personal administrativo.</p>
+        <p>Si lo prefiere, puede ingresar a la plataforma <strong>MedPortal</strong> para cancelarla y agendar una nueva cita en otro horario disponible de su preferencia.</p>
+        ${this.appointmentDetails(ctx)}`,
+      ),
+      text: `Aviso: El Dr. ${ctx.doctorNombre} ha cambiado de turno. Su cita del ${ctx.fecha} a las ${ctx.hora} será reagendada lo más antes posible. Si lo prefiere, puede cancelarla desde MedPortal y agendar en otro horario.`,
+    });
+  }
+
   async sendPasswordReset(to: string, resetUrl: string): Promise<boolean> {
     return this.sendMail({
       to,

@@ -67,6 +67,17 @@
                   {{ item.nombre }}
                 </h3>
 
+                <v-chip
+                  v-if="derivacionesPendientes[item.id] && !reservasActivas[item.id]"
+                  size="x-small"
+                  color="teal"
+                  variant="tonal"
+                  prepend-icon="mdi-file-document-check-outline"
+                  class="font-weight-bold mb-2"
+                >
+                  Derivación pendiente
+                </v-chip>
+
                 <p class="text-body-2 text-grey-darken-1 mb-4 line-clamp-3">
                   {{ item.descripcion || 'Contamos con profesionales altamente capacitados para tu atención integral.'
                   }}
@@ -156,6 +167,7 @@ const authStore = useAuthStore()
 const search = ref('')
 const locksReady = ref(false)
 const autorizaciones = ref({}) // especialidadId -> boolean
+const derivacionesPendientes = ref({}) // especialidadId -> derivacion
 const reservasActivas = ref({}) // especialidadId -> boolean
 
 const especialidades = computed(() => store.especialidades)
@@ -198,11 +210,26 @@ const firstAvailableSpecialtyId = computed(() => {
 })
 
 const checkAutorizaciones = async () => {
-  const visibleSpecs = especialidades.value.filter(e => e.visible)
-  const resultados = await Promise.all(
-    visibleSpecs.map(async (spec) => [spec.id, await derivacionesStore.verificarDerivacion(spec.id)])
-  )
-  autorizaciones.value = Object.fromEntries(resultados)
+  const userId = authStore.user?.id || authStore.user?.idUsuario || authStore.user?.id_usuario
+  if (!userId) {
+    autorizaciones.value = {}
+    derivacionesPendientes.value = {}
+    return
+  }
+
+  const pendientes = await derivacionesStore.fetchDerivacionesUsuario(userId)
+  const authMap = {}
+  const pendMap = {}
+  if (Array.isArray(pendientes)) {
+    pendientes.forEach((d) => {
+      if (d.idEspecialidad) {
+        authMap[d.idEspecialidad] = true
+        pendMap[d.idEspecialidad] = d
+      }
+    })
+  }
+  autorizaciones.value = authMap
+  derivacionesPendientes.value = pendMap
 }
 
 const checkReservasActivas = async () => {

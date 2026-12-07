@@ -63,6 +63,9 @@ const getOverlayClass = (ev) => {
     return 'gc-absolute-atraso'
   }
   if (props.modo === 'gestionar') {
+    if (ev.extendedProps?.esReagendar || (ev.classNames || []).includes('event-reagendar')) {
+      return 'gc-absolute-reagendar'
+    }
     const estado = (ev.extendedProps?.reserva?.estado || '').toUpperCase()
     if (estado === 'ATRASO' || estado === 'ABANDONO' || (ev.classNames || []).includes('event-atraso')) {
       return 'gc-absolute-atraso'
@@ -492,5 +495,12 @@ watch(
 
 .day-panel-title--today {
   background: rgba(var(--v-theme-primary), 0.08);
+}
+
+:deep(.gc-absolute-reagendar) {
+  background-color: #fff3e0 !important;
+  border-color: #ff9800 !important;
+  border-left: 4px solid #e65100 !important;
+  color: #b78103 !important;
 }
 </style>

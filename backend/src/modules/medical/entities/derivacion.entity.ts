@@ -10,8 +10,7 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { EspecialidadMedica } from './especialidad-medica.entity';
 import { Doctor } from './doctor.entity';
-import { HistoriaClinica } from '../../clinical-history/entities/historia-clinica.entity';
-import { Consulta } from '../../clinical-history/entities/consulta.entity';
+import { Usuario } from '../../users/entities/usuario.entity';
 
 @Entity('derivaciones')
 export class Derivacion {
@@ -19,21 +18,21 @@ export class Derivacion {
   @PrimaryGeneratedColumn({ name: 'id_derivacion' })
   idDerivacion: number;
 
-  @ManyToOne(() => HistoriaClinica)
-  @JoinColumn({ name: 'id_hcl' })
-  historiaClinica: HistoriaClinica;
+  @ManyToOne(() => Usuario)
+  @JoinColumn({ name: 'id_usuario' })
+  usuario: Usuario;
 
-  @ApiProperty({ description: 'ID de la historia clínica asociada', example: 1 })
-  @Column({ name: 'id_hcl' })
-  idHcl: number;
+  @ApiProperty({ description: 'ID del usuario (paciente) derivado', example: 1 })
+  @Column({ name: 'id_usuario' })
+  idUsuario: number;
 
-  @ManyToOne(() => Consulta)
-  @JoinColumn({ name: 'id_consulta_origen' })
-  consultaOrigen: Consulta;
-
-  @ApiProperty({ description: 'ID de la consulta de origen', example: 1 })
-  @Column({ name: 'id_consulta_origen', nullable: true })
-  idConsultaOrigen: number;
+  @ApiProperty({
+    description: 'ID de la reserva que consumió esta derivación',
+    example: 15,
+    required: false,
+  })
+  @Column({ name: 'id_reserva', type: 'int', nullable: true })
+  idReserva: number | null;
 
   @ManyToOne(() => EspecialidadMedica)
   @JoinColumn({ name: 'id_especialidad' })

@@ -22,39 +22,76 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const unreadCount = ref(0)
   const loading = ref(false)
   const error = ref(null)
-  const popupQueue = ref([])
-  const currentPopup = ref(null)
-  const shownPopupIds = ref(new Set())
 
-  const enqueuePopups = (items) => {
-    for (const item of items) {
-      if (item.leida || shownPopupIds.value.has(item.id)) continue
-      if (popupQueue.value.some((p) => p.id === item.id)) continue
-      if (currentPopup.value?.id === item.id) continue
-      popupQueue.value.push(item)
+  const currentPopup = ref(null)
+  const toastVisible = ref(false)
+  const toastTitle = ref('')
+  const toastMessage = ref('')
+  const toastClickable = ref(false)
+  const toastNotification = ref(null)
+  const shownToastIds = ref(new Set())
+
+  const showToastForNew = (newUnread) => {
+    if (!newUnread || newUnread.length === 0) return
+
+    for (const item of newUnread) {
+      shownToastIds.value.add(item.id)
     }
-    showNextPopup()
+
+    if (newUnread.length === 1) {
+      const item = newUnread[0]
+      toastTitle.value = item.titulo
+      toastMessage.value = item.mensaje
+      toastClickable.value = true
+      toastNotification.value = item
+      toastVisible.value = true
+      return
+    }
+
+    toastTitle.value = 'Nuevas notificaciones'
+    toastMessage.value = `Tienes ${newUnread.length} notificaciones nuevas. Revísalas en la campana.`
+    toastClickable.value = false
+    toastNotification.value = null
+    toastVisible.value = true
   }
 
-  const showNextPopup = () => {
-    if (currentPopup.value || popupQueue.value.length === 0) return
-    currentPopup.value = popupQueue.value.shift()
+  const closeToast = () => {
+    toastVisible.value = false
+  }
+
+  const openNotificationDetail = async (notif) => {
+    if (!notif) return
+    toastVisible.value = false
+    currentPopup.value = notif
+    if (!notif.leida) {
+      await markAsRead(notif.id)
+    }
+  }
+
+  const handleToastClick = async () => {
+    if (!toastClickable.value || !toastNotification.value) return
+    await openNotificationDetail(toastNotification.value)
   }
 
   const dismissCurrentPopup = async () => {
     if (!currentPopup.value) return
     const id = currentPopup.value.id
-    shownPopupIds.value.add(id)
+    const target = notifications.value.find((n) => n.id === id)
+    if (target && !target.leida) {
+      await markAsRead(id)
+    }
     currentPopup.value = null
-    await markAsRead(id)
-    showNextPopup()
   }
 
-  const fetchNotifications = async (soloNoLeidas = false) => {
+  const fetchNotifications = async (soloNoLeidas = false, soloHoy = true) => {
     loading.value = true
     error.value = null
     try {
-      const query = soloNoLeidas ? '?soloNoLeidas=true' : ''
+      const params = new URLSearchParams()
+      if (soloNoLeidas) params.set('soloNoLeidas', 'true')
+      if (soloHoy) params.set('soloHoy', 'true')
+      const qs = params.toString()
+      const query = qs ? `?${qs}` : ''
       const res = await fetch(`${API_BASE}/notificaciones${query}`, {
         headers: authStore.authHeaders(),
       })
@@ -92,8 +129,10 @@ export const useNotificationsStore = defineStore('notifications', () => {
       if (!res.ok) throw new Error('No se pudo marcar la notificación como leída')
 
       const notif = notifications.value.find((n) => n.id === id)
-      if (notif) notif.leida = true
-      if (unreadCount.value > 0) unreadCount.value -= 1
+      if (notif && !notif.leida) {
+        notif.leida = true
+        if (unreadCount.value > 0) unreadCount.value -= 1
+      }
 
       return { success: true }
     } catch (err) {
@@ -112,7 +151,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
       notifications.value.forEach((n) => { n.leida = true })
       unreadCount.value = 0
-      popupQueue.value = []
+      toastVisible.value = false
       currentPopup.value = null
 
       return { success: true }
@@ -127,14 +166,13 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
     await fetchUnreadCount()
 
-    const prevIds = new Set(notifications.value.filter((n) => !n.leida).map((n) => n.id))
-    const result = await fetchNotifications(true)
+    const result = await fetchNotifications(false, true)
     if (!result.success) return
 
     const newUnread = notifications.value.filter(
-      (n) => !n.leida && !prevIds.has(n.id) && !shownPopupIds.value.has(n.id),
+      (n) => !n.leida && !shownToastIds.value.has(n.id),
     )
-    enqueuePopups(newUnread)
+    showToastForNew(newUnread)
   }
 
   const reset = () => {
@@ -142,9 +180,13 @@ export const useNotificationsStore = defineStore('notifications', () => {
     unreadCount.value = 0
     loading.value = false
     error.value = null
-    popupQueue.value = []
     currentPopup.value = null
-    shownPopupIds.value = new Set()
+    toastVisible.value = false
+    toastTitle.value = ''
+    toastMessage.value = ''
+    toastClickable.value = false
+    toastNotification.value = null
+    shownToastIds.value = new Set()
   }
 
   return {
@@ -152,15 +194,20 @@ export const useNotificationsStore = defineStore('notifications', () => {
     unreadCount,
     loading,
     error,
-    popupQueue,
     currentPopup,
+    toastVisible,
+    toastTitle,
+    toastMessage,
+    toastClickable,
     fetchNotifications,
     fetchUnreadCount,
     markAsRead,
     markAllAsRead,
-    poll,
+    openNotificationDetail,
+    handleToastClick,
+    closeToast,
     dismissCurrentPopup,
-    showNextPopup,
+    poll,
     reset,
   }
 })

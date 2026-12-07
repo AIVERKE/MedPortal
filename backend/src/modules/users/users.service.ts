@@ -40,4 +40,11 @@ export class UsersService {
       ],
     });
   }
+
+  async findOneByPersona(idPersona: number): Promise<Usuario | null> {
+    return this.usersRepository.findOne({
+      where: { persona: { idPersona } },
+      relations: ['persona'],
+    });
+  }
 }

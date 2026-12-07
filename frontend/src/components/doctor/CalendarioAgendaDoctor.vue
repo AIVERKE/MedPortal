@@ -23,6 +23,7 @@ import {
 import CalendarioMobileSemana from '@/components/calendario/CalendarioMobileSemana.vue'
 import { alignSlotMaxToCompleteIntervals } from '@/utils/slotTime'
 import { useBloqueosHorarioStore } from '@/stores/bloqueosHorario'
+import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio'
 import { useTutorialStore } from '@/stores/tutorial'
 
 const props = defineProps({
@@ -49,6 +50,7 @@ const reservasStore = useReservasStore()
 const authStore = useAuthStore()
 const postasStore = usePostasStore()
 const bloqueosStore = useBloqueosHorarioStore()
+const asignacionStore = useAsignacionDoctoresStore()
 const tutorialStore = useTutorialStore()
 const { smAndDown, mobile } = useDisplay()
 const router = useRouter()
@@ -419,6 +421,15 @@ const isHorarioDentroTurno = (dateObj) => {
   })
 }
 
+const esCitaFueraDeHorario = (reserva) => {
+  if (!reserva) return false
+  if (reserva.motivoReagendacion) return true
+  const fechaStr = normalizeDateStr(reserva.fechaCita)
+  if (!fechaStr || !reserva.horaInicioCita) return false
+  const d = new Date(`${fechaStr}T${normalizeTimeStr(reserva.horaInicioCita)}`)
+  return !isHorarioDentroTurno(d)
+}
+
 const turnosMobilePorDia = computed(() => {
   const byDay = {}
   for (let i = 0; i < 7; i += 1) {
@@ -465,12 +476,18 @@ const eventosReservas = computed(() =>
   reservasSemanaVisible.value.map((r) => {
     const estado = (r.estado || '').toUpperCase()
     const eventoRawId = r.rawId ?? r.idReservaPaciente ?? extractReservaRawId(r)
+    const fueraDeTurno = estado === 'PENDIENTE' && esCitaFueraDeHorario(r)
     let bgColor = '#e3f2fd'
     let borderColor = '#bbdefb'
     let textColor = '#1976d2'
     let className = 'event-mine'
 
-    if (estado === 'PRESENTE') {
+    if (fueraDeTurno) {
+      bgColor = '#fff3e0'
+      borderColor = '#ff9800'
+      textColor = '#e65100'
+      className = 'event-reagendar'
+    } else if (estado === 'PRESENTE') {
       bgColor = '#e8f5e9'
       borderColor = '#a5d6a7'
       textColor = '#2e7d32'
@@ -494,8 +511,9 @@ const eventosReservas = computed(() =>
 
     const pacienteNombre = r.paciente?.nombre || r.usuario?.persona?.nombres || 'Paciente'
     const { start, end } = buildEventTimes(r, intervalo.value)
-    const title =
-      estado === 'ATRASO' || estado === 'ABANDONO'
+    const title = fueraDeTurno
+      ? `[REAGENDAR] ${pacienteNombre}`
+      : estado === 'ATRASO' || estado === 'ABANDONO'
         ? `${pacienteNombre} · ATRASO`
         : estado === 'A-SIN-RESERVA'
           ? `${pacienteNombre} · Sin reserva`
@@ -513,7 +531,12 @@ const eventosReservas = computed(() =>
       borderColor: borderColor,
       textColor: textColor,
       classNames: [className],
-      extendedProps: { reserva: r, rawId: eventoRawId ?? null, tipo: 'reserva' },
+      extendedProps: {
+        reserva: r,
+        rawId: eventoRawId ?? null,
+        tipo: 'reserva',
+        esReagendar: fueraDeTurno,
+      },
     }
   }),
 )
@@ -1193,6 +1216,24 @@ const handleDateClick = (info) => {
 
   if (modoReagendar.value && reservaEnReagendacion.value) {
     showAccionesSlot.value = false
+    if (start.getTime() <= Date.now()) {
+      conflictoMensaje.value = 'No se puede reagendar a una fecha u horario que ya pasó.'
+      return
+    }
+    const fechaCita = getLocalDateString(start)
+    const idDocActual = Number(props.doctor?.id ?? props.doctor?.idDoctor)
+    const suspEnFecha = (asignacionStore.suspensionesActivas || []).find((s) => {
+      if (s.activo === false) return false
+      const idTitular = Number(s.doctorTitular?.idDoctor ?? s.idDoctorTitular)
+      if (!idDocActual || idTitular !== idDocActual) return false
+      const fIni = String(s.fechaInicio || '').slice(0, 10)
+      const fFin = String(s.fechaFin || '').slice(0, 10)
+      return fIni && fFin && fechaCita >= fIni && fechaCita <= fFin
+    })
+    if (suspEnFecha) {
+      conflictoMensaje.value = `No puedes reagendar dentro de tu período de suspensión temporal (${String(suspEnFecha.fechaInicio).slice(0, 10)} al ${String(suspEnFecha.fechaFin).slice(0, 10)}).`
+      return
+    }
     const rawIdActual = reservaReagendarRawId.value
 
     const existeReserva = eventosCalendario.value.some((evento) => {
@@ -1214,7 +1255,6 @@ const handleDateClick = (info) => {
       return
     }
 
-    const fechaCita = getLocalDateString(start)
     const horaInicioCita = start.toTimeString().slice(0, 8)
     const horaFinCita = end.toTimeString().slice(0, 8)
 
@@ -1414,6 +1454,16 @@ const calendarOptions = {
     if (!el) return
     const tipo = info.event.extendedProps?.tipo
     const reserva = info.event.extendedProps?.reserva
+    if (info.event.extendedProps?.esReagendar) {
+      const titleEl = el.querySelector('.fc-event-title')
+      if (titleEl && !titleEl.querySelector('.chip-reagendar')) {
+        const chip = document.createElement('span')
+        chip.className = 'chip-reagendar'
+        chip.textContent = 'REAGENDAR'
+        chip.style.cssText = 'background:#e65100;color:#ffffff;border-radius:4px;padding:1px 5px;font-size:9px;font-weight:900;margin-right:4px;display:inline-block;letter-spacing:0.5px;'
+        titleEl.prepend(chip)
+      }
+    }
     if (tipo === 'reserva' && reserva && puedeGestionar(reserva)) {
       if (!document.querySelector('[data-tour="agenda-cita-event"]')) {
         el.setAttribute('data-tour', 'agenda-cita-event')
@@ -1424,6 +1474,58 @@ const calendarOptions = {
   slotLabelInterval: durationFormatted.value,
   slotMinTime: slotMinTime.value,
   slotMaxTime: slotMaxTime.value,
+  slotLaneDidMount: (info) => {
+    const el = info.el
+    if (!el) return
+    const laneTime = el.getAttribute('data-time')
+    if (!laneTime) return
+
+    // Limpiar marcadores previos si se re-renderiza
+    el.querySelectorAll('.turno-boundary-badge').forEach((n) => n.remove())
+    el.style.position = 'relative'
+
+    const laneMin = toMinutes(laneTime)
+    const laneEndMin = laneMin + (intervalo.value || 30)
+    const maxTimeMin = toMinutes(slotMaxTime.value)
+
+    const inicios = asignacionesActivas.value.filter(
+      (a) => normalizeTimeStr(a.horaInicio) === laneTime,
+    )
+    const finesTop = asignacionesActivas.value.filter(
+      (a) => normalizeTimeStr(a.horaFin) === laneTime,
+    )
+    const finesBottom = asignacionesActivas.value.filter((a) => {
+      const finMin = toMinutes(normalizeTimeStr(a.horaFin))
+      return finMin === laneEndMin && finMin >= maxTimeMin
+    })
+
+    if (inicios.length > 0) {
+      el.style.borderTop = '2px dashed #1976d2'
+      const label = inicios.map((a) => `Inicio ${a.turno || 'Turno'} (${normalizeTimeStr(a.horaInicio).slice(0, 5)})`).join(' · ')
+      const badge = document.createElement('span')
+      badge.className = 'turno-boundary-badge turno-boundary-badge--start'
+      badge.textContent = label
+      el.appendChild(badge)
+    }
+
+    if (finesTop.length > 0) {
+      el.style.borderTop = '2px dashed #e65100'
+      const label = finesTop.map((a) => `Fin ${a.turno || 'Turno'} (${normalizeTimeStr(a.horaFin).slice(0, 5)})`).join(' · ')
+      const badge = document.createElement('span')
+      badge.className = 'turno-boundary-badge turno-boundary-badge--end'
+      badge.textContent = label
+      el.appendChild(badge)
+    }
+
+    if (finesBottom.length > 0) {
+      el.style.borderBottom = '2px dashed #e65100'
+      const label = finesBottom.map((a) => `Fin ${a.turno || 'Turno'} (${normalizeTimeStr(a.horaFin).slice(0, 5)})`).join(' · ')
+      const badge = document.createElement('span')
+      badge.className = 'turno-boundary-badge turno-boundary-badge--end-bottom'
+      badge.textContent = label
+      el.appendChild(badge)
+    }
+  },
   events: [],
   allDaySlot: false,
   nowIndicator: true,
@@ -1823,13 +1925,26 @@ const handleMobileSlotClick = (_dia, horario) => {
         </div>
         <v-chip
           v-if="citaAccionContext?.reserva?.estado"
-          class="mb-4 text-uppercase font-weight-bold"
+          class="mb-3 text-uppercase font-weight-bold"
           size="small"
-          :color="(['ATRASO', 'ABANDONO'].includes((citaAccionContext.reserva.estado || '').toUpperCase()) ? 'error' : 'primary')"
+          :color="(['ATRASO', 'ABANDONO'].includes((citaAccionContext.reserva.estado || '').toUpperCase()) ? 'error' : (esCitaFueraDeHorario(citaAccionContext.reserva) ? 'warning' : 'primary'))"
           variant="tonal"
         >
-          {{ citaAccionContext.reserva.estado }}
+          {{ esCitaFueraDeHorario(citaAccionContext.reserva) ? 'REAGENDAR / FUERA DE HORARIO' : citaAccionContext.reserva.estado }}
         </v-chip>
+
+        <v-alert
+          v-if="citaAccionContext?.reserva && esCitaFueraDeHorario(citaAccionContext.reserva)"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          rounded="lg"
+          class="mb-3 text-caption"
+          border="start"
+        >
+          <strong>Cita fuera de horario / Pendiente de reagendar:</strong>
+          {{ citaAccionContext.reserva.motivoReagendacion || 'Esta cita se encuentra fuera del turno de atención activo del médico. Utiliza la opción Reagendar para moverla a un horario disponible.' }}
+        </v-alert>
         <v-list density="comfortable" class="py-0">
           <v-list-item
             v-if="puedeGestionar(citaAccionContext?.reserva)"
@@ -2152,6 +2267,14 @@ const handleMobileSlotClick = (_dia, horario) => {
   cursor: pointer;
 }
 
+:deep(.event-reagendar) {
+  background-color: #fff3e0 !important;
+  border-color: #ff9800 !important;
+  color: #b78103 !important;
+  border-left: 5px solid #e65100 !important;
+  font-weight: 700;
+}
+
 :deep(.event-atraso) {
   background-color: #c62828 !important;
   border-color: #b71c1c !important;
@@ -2180,5 +2303,40 @@ const handleMobileSlotClick = (_dia, horario) => {
 :deep(.header-bloqueo-no-permitido) {
   opacity: 0.5;
   filter: grayscale(0.35);
+}
+
+:deep(.turno-boundary-badge) {
+  position: absolute;
+  left: 6px;
+  z-index: 4;
+  pointer-events: none;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+:deep(.turno-boundary-badge--start) {
+  top: 2px;
+  background-color: #e3f2fd;
+  color: #1565c0;
+  border: 1px solid #90caf9;
+}
+
+:deep(.turno-boundary-badge--end) {
+  top: 2px;
+  background-color: #fff3e0;
+  color: #e65100;
+  border: 1px solid #ffcc80;
+}
+
+:deep(.turno-boundary-badge--end-bottom) {
+  bottom: 2px;
+  background-color: #fff3e0;
+  color: #e65100;
+  border: 1px solid #ffcc80;
 }
 </style>

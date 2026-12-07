@@ -84,6 +84,21 @@
                                             {{ asig.horaInicio.substring(0, 5) }} - {{ asig.horaFin.substring(0, 5) }}
                                         </div>
 
+                                        <div v-if="suspensionDeTurno(asig)" class="mt-3">
+                                            <v-chip
+                                                color="warning"
+                                                variant="tonal"
+                                                size="small"
+                                                class="font-weight-bold"
+                                                prepend-icon="mdi-calendar-clock"
+                                            >
+                                                Suspendido hasta {{ formatDiaMesCorto(suspensionDeTurno(asig).fechaFin) }}
+                                            </v-chip>
+                                            <div class="text-caption text-amber-darken-4 mt-1">
+                                                Solo podrás reservar citas para fechas posteriores.
+                                            </div>
+                                        </div>
+
                                         <v-icon v-if="isSelected" color="primary" size="24"
                                             class="selection-check">mdi-check-circle</v-icon>
                                     </v-card>
@@ -123,6 +138,28 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
+import { useAsignacionDoctoresStore } from '@/stores/asignacion_doctores_consultorio'
+
+const asignacionStore = useAsignacionDoctoresStore()
+
+const suspensionDeTurno = (asig) => {
+    if (!asig?.id) return null
+    return (asignacionStore.suspensionesActivas || []).find(
+        (s) =>
+            s.activo !== false &&
+            Number(s.asignacion?.idAsignacionDoctoresConsultorio ?? s.idAsignacion) === Number(asig.id),
+    ) || null
+}
+
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+
+const formatDiaMesCorto = (fechaStr) => {
+    if (!fechaStr) return ''
+    const clean = String(fechaStr).slice(0, 10)
+    const parts = clean.split('-').map(Number)
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return clean
+    return `${String(parts[2]).padStart(2, '0')} ${MESES_CORTOS[parts[1] - 1] || ''}`
+}
 
 const props = defineProps({
     modelValue: Boolean,

@@ -190,20 +190,29 @@
                                     </div>
 
                                     <div class="d-flex flex-column ga-3 w-100 w-md-auto mt-4 mt-md-0 patient-actions">
-                                        <v-btn
-                                            :color="['PRESENTE', 'ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ? 'grey-darken-1' : (isReservaAtrasada(activeReserva) ? 'error' : 'primary')"
-                                            size="large" rounded="lg" variant="flat"
-                                            :prepend-icon="['PRESENTE', 'ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ? 'mdi-check-all' : (isReservaAtrasada(activeReserva) ? 'mdi-clock-alert' : 'mdi-play')"
-                                            class="text-none font-weight-bold px-4 px-md-8 w-100"
-                                            @click="['PRESENTE', 'ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ? null : atenderPaciente()"
-                                            :loading="isAtendiendo"
-                                            :disabled="['PRESENTE', 'ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado)">
-                                            {{ ['ATENDIDO', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ?
-                                                'Atendido' :
-                                                activeReserva.estado === 'A-SIN-RESERVA' ? 'A. Sin Reserva' :
-                                                    activeReserva.estado === 'PRESENTE' ? 'En Consulta' :
-                                                        (isReservaAtrasada(activeReserva) ? 'Atender fuera de horario' : 'Atender') }}
-                                        </v-btn>
+                                        <v-tooltip
+                                            :disabled="activeReserva.estado !== 'PRESENTE'"
+                                            :text="`La atención finalizará automáticamente a las ${String(activeReserva.horaFinCita || '').slice(0, 5)}`"
+                                            location="top"
+                                        >
+                                            <template #activator="{ props: tipProps }">
+                                                <v-btn
+                                                    v-bind="tipProps"
+                                                    :color="['ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ? 'grey-darken-1' : (activeReserva.estado === 'PRESENTE' ? 'success' : (isReservaAtrasada(activeReserva) ? 'error' : 'primary'))"
+                                                    size="large" rounded="lg" variant="flat"
+                                                    :prepend-icon="['ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ? 'mdi-check-all' : (activeReserva.estado === 'PRESENTE' ? 'mdi-check-circle-outline' : (isReservaAtrasada(activeReserva) ? 'mdi-clock-alert' : 'mdi-play'))"
+                                                    class="text-none font-weight-bold px-4 px-md-8 w-100"
+                                                    @click="['ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ? null : atenderPaciente()"
+                                                    :loading="isAtendiendo"
+                                                    :disabled="['ATENDIDO', 'A-SIN-RESERVA', 'A-FUERA-HORARIO'].includes(activeReserva.estado)">
+                                                    {{ ['ATENDIDO', 'A-FUERA-HORARIO'].includes(activeReserva.estado) ?
+                                                        'Atendido' :
+                                                        activeReserva.estado === 'A-SIN-RESERVA' ? 'A. Sin Reserva' :
+                                                            activeReserva.estado === 'PRESENTE' ? 'Finalizar Atención' :
+                                                                (isReservaAtrasada(activeReserva) ? 'Atender fuera de horario' : 'Atender') }}
+                                                </v-btn>
+                                            </template>
+                                        </v-tooltip>
                                         <PacienteDocumentosMenu
                                             v-if="activeReserva.paciente && (activeReserva.paciente.esEstudiante || activeReserva.paciente.esConsultor)"
                                             :paciente="activeReserva.paciente"
@@ -219,6 +228,18 @@
                                             @click="agendarCitaParaPaciente(activeReserva.paciente)"
                                         >
                                             Agendar nueva cita
+                                        </v-btn>
+                                        <v-btn
+                                            v-if="activeReserva.paciente"
+                                            color="indigo"
+                                            variant="tonal"
+                                            size="large"
+                                            rounded="lg"
+                                            prepend-icon="mdi-account-arrow-right-outline"
+                                            class="text-none font-weight-bold w-100"
+                                            @click="showDerivarModal = true"
+                                        >
+                                            Derivar
                                         </v-btn>
                                     </div>
                                 </div>
@@ -655,6 +676,9 @@
     <!-- Modal Atender Sin Reserva -->
     <AtenderSinReservaModal v-model="showAtenderSinReservaModal" :is-emergency="isEmergencyMode"
         @emergency-created="fetchDoctorData" />
+
+    <!-- Modal Derivar Paciente -->
+    <DerivarPacienteModal v-model="showDerivarModal" :paciente="activeReserva?.paciente" />
 </template>
 
 <script setup>
@@ -668,6 +692,7 @@ import { DOCTOR_TUTORIAL_IDS } from '@/config/doctorTutorialSteps'
 import ModalConfirmación from '@/components/common/ModalConfirmación.vue'
 import ModalMensaje from '@/components/common/ModalMensaje.vue'
 import AtenderSinReservaModal from '@/components/reservas/AtenderSinReservaModal.vue'
+import DerivarPacienteModal from '@/components/doctor/DerivarPacienteModal.vue'
 import { useEmergenciasStore } from '@/stores/emergencias'
 import PacienteTipoChips from '@/components/doctor/PacienteTipoChips.vue'
 import PacienteDocumentosMenu from '@/components/doctor/PacienteDocumentosMenu.vue'
@@ -688,6 +713,7 @@ const selectedEmergency = ref(null)
 const doctorReservas = ref([])
 const doctorEmergencias = ref([])
 const isAtendiendo = ref(false)
+const showDerivarModal = ref(false)
 const showConfirmModal = ref(false)
 const confirmModalTitle = ref("Finalizar Cita")
 const confirmModalMessage = ref("¿Estás seguro que deseas marcar esta cita como atendida y finalizar la consulta?")
@@ -757,14 +783,19 @@ const fetchDoctorData = async () => {
 const atenderPaciente = () => {
     if (!activeReserva.value) return
 
-    if (isReservaAtrasada(activeReserva.value) || (actualReservaItem.value && activeReserva.value.id !== actualReservaItem.value.id && activeReserva.value.estado !== 'A-SIN-RESERVA')) {
+    if (activeReserva.value.estado === 'PRESENTE') {
+        confirmModalTitle.value = "Finalizar Atención"
+        confirmModalMessage.value = "¿Deseas finalizar la consulta ahora y marcar la cita como atendida?"
+        confirmModalType.value = "success"
+        confirmModalConfirmText.value = "Sí, Finalizar"
+    } else if (isReservaAtrasada(activeReserva.value) || (actualReservaItem.value && activeReserva.value.id !== actualReservaItem.value.id && activeReserva.value.estado !== 'A-SIN-RESERVA')) {
         confirmModalTitle.value = "Atender fuera de horario"
-        confirmModalMessage.value = "¿Estás seguro que deseas atender esta cita fuera de su horario establecido (está atrasada o aún no es su turno)?"
+        confirmModalMessage.value = "¿Estás seguro que deseas atender esta cita fuera de su horario establecido?"
         confirmModalType.value = "warning"
         confirmModalConfirmText.value = "Sí, Atender"
     } else {
-        confirmModalTitle.value = "Finalizar Cita"
-        confirmModalMessage.value = "¿Estás seguro que deseas marcar esta cita como atendida y finalizar la consulta?"
+        confirmModalTitle.value = "Iniciar Atención"
+        confirmModalMessage.value = "¿Deseas marcar al paciente como presente e iniciar la consulta?"
         confirmModalType.value = "success"
         confirmModalConfirmText.value = "Sí, Atender"
     }
@@ -784,17 +815,30 @@ const confirmarAtencion = async () => {
     const hora = localISOTime.substring(11, 19)
 
     try {
-        const res = await reservasStore.markAsAtendido(activeReserva.value.id, {
-            fechaAtendido: fecha,
-            horaAtendido: hora
-        })
+        const yaPresente = activeReserva.value.estado === 'PRESENTE'
+        const res = yaPresente
+            ? await reservasStore.markAsAtendido(activeReserva.value.id, {
+                fechaAtendido: fecha,
+                horaAtendido: hora
+            })
+            : await reservasStore.markAsPresent(activeReserva.value.id)
 
         if (res?.success) {
             const nombrePaciente = activeReserva.value?.paciente?.nombre || 'el paciente'
+            const horaFinStr = String(activeReserva.value?.horaFinCita || '').slice(0, 5)
+            const estadoResultante = String(res.data?.estado || '').toUpperCase()
             activeReserva.value = null
             await fetchDoctorData()
-            successTitle.value = '¡Paciente Atendido!'
-            successMessage.value = `La cita de ${nombrePaciente} ha sido marcada como atendida exitosamente.`
+            if (yaPresente) {
+                successTitle.value = '¡Atención Finalizada!'
+                successMessage.value = `La cita de ${nombrePaciente} ha sido marcada como atendida exitosamente.`
+            } else if (estadoResultante === 'A-FUERA-HORARIO') {
+                successTitle.value = '¡Atención Registrada!'
+                successMessage.value = `La cita de ${nombrePaciente} se registró como atendida fuera de horario.`
+            } else {
+                successTitle.value = '¡Paciente en Consulta!'
+                successMessage.value = `${nombrePaciente} fue marcado como presente. La atención finalizará automáticamente a las ${horaFinStr}.`
+            }
             showSuccessModal.value = true
         } else {
             errorTitle.value = 'No se pudo atender'

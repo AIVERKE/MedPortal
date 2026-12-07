@@ -83,4 +83,13 @@ export class CreateAsignacionDoctorConsultorioDto {
   @IsInt()
   @IsOptional()
   horasLibresMensuales?: number | null;
+
+  @ApiProperty({
+    description: 'Fecha de inicio del turno (YYYY-MM-DD)',
+    example: '2026-11-15',
+    required: false,
+  })
+  @IsString()
+  @IsOptional()
+  fechaInicio?: string;
 }

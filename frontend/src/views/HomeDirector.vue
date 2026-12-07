@@ -47,6 +47,9 @@
             </v-col>
         </v-row>
 
+        <!-- Estadísticas y Gráficos -->
+        <DirectorEstadisticas />
+
         <!-- Main Content Layout -->
         <v-row>
             <!-- Doctors Main Section -->
@@ -181,6 +184,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useDoctoresStore } from '@/stores/doctores'
 import { usePostasStore } from '@/stores/postas'
 import { useEspecialidadStore } from '@/stores/especialidad'
+import DirectorEstadisticas from '@/components/director/DirectorEstadisticas.vue'
 
 const authStore = useAuthStore()
 const doctoresStore = useDoctoresStore()

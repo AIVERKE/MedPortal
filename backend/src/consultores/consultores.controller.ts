@@ -8,7 +8,6 @@ import {
     Delete,
     ParseIntPipe,
     UseGuards,
-    NotFoundException,
 } from '@nestjs/common';
 import { ConsultoresService } from './consultores.service';
 import { CreateConsultorDto } from './dto/create-consultor.dto';
@@ -21,15 +20,18 @@ import {
 } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ADMIN_ROLES } from '../auth/constants/roles.constants';
 
 @ApiTags('Consultores')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(...ADMIN_ROLES)
 @Controller('consultores')
 export class ConsultoresController {
     constructor(private readonly consultoresService: ConsultoresService) { }
 
     @Post()
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
     @ApiOperation({ summary: 'Crear nuevo consultor' })
     @ApiResponse({
         status: 201,
@@ -69,7 +71,6 @@ export class ConsultoresController {
     }
 
     @Put(':id')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
     @ApiOperation({ summary: 'Actualizar consultor existente' })
     @ApiResponse({ status: 200, description: 'Consultor actualizado exitosamente.' })
     @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
@@ -85,7 +86,6 @@ export class ConsultoresController {
     }
 
     @Delete(':id')
-    @UseGuards(AuthGuard('jwt'), RolesGuard)
     @ApiOperation({ summary: 'Eliminar consultor' })
     @ApiResponse({ status: 200, description: 'Consultor eliminado exitosamente.' })
     @ApiResponse({ status: 404, description: 'Consultor no encontrado.' })

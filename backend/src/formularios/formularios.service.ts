@@ -15,6 +15,8 @@ import { FormularioInstanciaVersion } from '../modules/forms/entities/formulario
 import { FormularioPermisoRol } from '../modules/forms/entities/formulario-permiso-rol.entity';
 import { Rol } from '../modules/users/entities/rol.entity';
 import { Usuario } from '../modules/users/entities/usuario.entity';
+import { ReservaPaciente } from '../modules/appointments/entities/reserva-paciente.entity';
+import { Doctor } from '../modules/medical/entities/doctor.entity';
 import {
   CreateFormularioInstanciaDto,
   UpdateFormularioDto,
@@ -58,6 +60,10 @@ export class FormulariosService {
     private readonly rolesRepository: Repository<Rol>,
     @InjectRepository(Usuario)
     private readonly usuariosRepository: Repository<Usuario>,
+    @InjectRepository(ReservaPaciente)
+    private readonly reservasRepository: Repository<ReservaPaciente>,
+    @InjectRepository(Doctor)
+    private readonly doctoresRepository: Repository<Doctor>,
   ) {}
 
   async create(
@@ -369,6 +375,7 @@ export class FormulariosService {
     }
 
     const paraQuienId = await this.resolveParaQuien(dto.paraQuienIdUsuario, user);
+    await this.assertAccesoHistorial(formulario, user, paraQuienId);
     const estado = this.normalizeInstanciaEstado(dto.estado ?? 'enviado');
 
     if (estado === 'enviado') {
@@ -439,6 +446,37 @@ export class FormulariosService {
     }
 
     const paraQuienId = await this.resolveParaQuien(paraQuienIdUsuario, user);
+
+    let historialAccess: { allowed: boolean; reason: string | null } = {
+      allowed: true,
+      reason: null,
+    };
+    if (formulario.categoria === 'historial' && !this.isPatientRole(user.rol)) {
+      historialAccess = await this.evaluarAccesoHistorial(user, paraQuienId);
+      if (!historialAccess.allowed) {
+        if ((user.rol || '').toUpperCase() === 'DOCTOR') {
+          await this.cancelarBorradoresVencidosHistorial(
+            user.idUsuario,
+            paraQuienId,
+            idFormulario,
+          );
+        }
+        return {
+          paraQuienIdUsuario: paraQuienId,
+          fillMode: formulario.fillMode,
+          fillLimit: formulario.fillLimit,
+          enviadosCount: 0,
+          atLimit: false,
+          llenandoPor: null,
+          canView: false,
+          canFill: false,
+          historialAccess,
+          miBorrador: null,
+          enviados: [],
+          enviadoResumen: null,
+        };
+      }
+    }
 
     const drafts = await this.instanciasRepository
       .createQueryBuilder('i')
@@ -512,6 +550,7 @@ export class FormulariosService {
       llenandoPor,
       canView: Boolean(perm?.canView),
       canFill: Boolean(perm?.canFill) && !blockedByDraft,
+      historialAccess,
       miBorrador: miBorrador
         ? await this.toInstanciaResponse(miBorrador, user)
         : null,
@@ -553,14 +592,40 @@ export class FormulariosService {
       order: { updatedAt: 'DESC' },
     });
 
+    const visibles: FormularioInstancia[] = [];
+    const historialCache = new Map<number, boolean>();
+    for (const inst of instancias) {
+      if (!inst.formulario || inst.formulario.deletedAt) continue;
+      const perm = inst.formulario.permisos?.find((p) => p.idRol === rolId);
+      if (!this.puedeVerInstancia(user, inst, perm, inst.formulario)) continue;
+
+      if (
+        inst.formulario.categoria === 'historial' &&
+        !this.isPatientRole(user.rol)
+      ) {
+        let ok = historialCache.get(inst.paraQuienIdUsuario);
+        if (ok === undefined) {
+          const acc = await this.evaluarAccesoHistorial(
+            user,
+            inst.paraQuienIdUsuario,
+          );
+          ok = acc.allowed;
+          historialCache.set(inst.paraQuienIdUsuario, ok);
+          if (!ok && (user.rol || '').toUpperCase() === 'DOCTOR') {
+            await this.cancelarBorradoresVencidosHistorial(
+              user.idUsuario,
+              inst.paraQuienIdUsuario,
+            );
+          }
+        }
+        if (!ok) continue;
+      }
+
+      visibles.push(inst);
+    }
+
     return Promise.all(
-      instancias
-        .filter((inst) => {
-          if (!inst.formulario || inst.formulario.deletedAt) return false;
-          const perm = inst.formulario.permisos?.find((p) => p.idRol === rolId);
-          return this.puedeVerInstancia(user, inst, perm, inst.formulario);
-        })
-        .map((inst) => this.toInstanciaResponse(inst, user)),
+      visibles.map((inst) => this.toInstanciaResponse(inst, user)),
     );
   }
 
@@ -578,6 +643,11 @@ export class FormulariosService {
     if (!isDeleted && !this.puedeVerInstancia(user, instancia, perm, instancia.formulario)) {
       throw new ForbiddenException('No puedes ver esta instancia.');
     }
+    await this.assertAccesoHistorial(
+      instancia.formulario,
+      user,
+      instancia.paraQuienIdUsuario,
+    );
 
     const response = await this.toInstanciaResponse(instancia, user, {
       includeVersiones: true,
@@ -620,6 +690,11 @@ export class FormulariosService {
     user: AuthUser,
   ) {
     const instancia = await this.findInstanciaEntity(id);
+    await this.assertAccesoHistorial(
+      instancia.formulario,
+      user,
+      instancia.paraQuienIdUsuario,
+    );
     const perm = this.getPermisoForUser(instancia.formulario, user);
     const isOwner = instancia.quienLlenoIdUsuario === user.idUsuario;
     const isDraft = this.isDraftEstado(instancia.estado);
@@ -701,6 +776,11 @@ export class FormulariosService {
     }
 
     const perm = this.getPermisoForUser(instancia.formulario, user);
+    await this.assertAccesoHistorial(
+      instancia.formulario,
+      user,
+      instancia.paraQuienIdUsuario,
+    );
     if (!perm?.canEdit) {
       throw new ForbiddenException(
         'No tienes permiso para editar esta instancia.',
@@ -774,6 +854,11 @@ export class FormulariosService {
     }
 
     const perm = this.getPermisoForUser(instancia.formulario, user);
+    await this.assertAccesoHistorial(
+      instancia.formulario,
+      user,
+      instancia.paraQuienIdUsuario,
+    );
     if (!perm?.canEdit) {
       throw new ForbiddenException(
         'No tienes permiso para editar esta instancia.',
@@ -880,6 +965,11 @@ export class FormulariosService {
         'No tienes permiso para eliminar instancias de este formulario.',
       );
     }
+    await this.assertAccesoHistorial(
+      instancia.formulario,
+      user,
+      instancia.paraQuienIdUsuario,
+    );
     if (!this.puedeVerInstancia(user, instancia, perm, instancia.formulario)) {
       throw new ForbiddenException('No puedes eliminar esta instancia.');
     }
@@ -1023,12 +1113,30 @@ export class FormulariosService {
       { historial: number; encuesta: number; operativo: number }
     >();
 
+    const historialAccessMap = new Map<
+      number,
+      { allowed: boolean; reason: string | null }
+    >();
+    for (const usuario of pacientes) {
+      historialAccessMap.set(
+        usuario.idUsuario,
+        await this.evaluarAccesoHistorial(user, usuario.idUsuario),
+      );
+    }
+
     for (const inst of instancias) {
       const form = inst.formulario;
       if (!form || form.deletedAt || !form.categoria) continue;
 
       const isPrivate = form.visibilidadInstancias === 'privado';
       if (isPrivate && inst.quienLlenoIdUsuario !== user.idUsuario) continue;
+
+      if (
+        form.categoria === 'historial' &&
+        !historialAccessMap.get(inst.paraQuienIdUsuario)?.allowed
+      ) {
+        continue;
+      }
 
       const counts = visibleByPatient.get(inst.paraQuienIdUsuario) ?? {
         historial: 0,
@@ -1048,6 +1156,10 @@ export class FormulariosService {
         encuesta: 0,
         operativo: 0,
       };
+      const histAccess = historialAccessMap.get(usuario.idUsuario) ?? {
+        allowed: false,
+        reason: null,
+      };
       return {
         idUsuario: usuario.idUsuario,
         idPersona: persona?.idPersona ?? null,
@@ -1060,7 +1172,9 @@ export class FormulariosService {
         categorias: {
           historial: {
             count: counts.historial,
-            visible: categoryViewable.historial,
+            visible: categoryViewable.historial && histAccess.allowed,
+            canAccess: histAccess.allowed,
+            reason: histAccess.reason,
           },
           encuesta: {
             count: counts.encuesta,
@@ -1111,9 +1225,26 @@ export class FormulariosService {
       qb.andWhere('f.categoria = :categoria', { categoria });
     }
 
+    const accesoHistorial = await this.evaluarAccesoHistorial(
+      user,
+      idUsuarioPaciente,
+    );
+    if (!accesoHistorial.allowed && (user.rol || '').toUpperCase() === 'DOCTOR') {
+      await this.cancelarBorradoresVencidosHistorial(
+        user.idUsuario,
+        idUsuarioPaciente,
+      );
+    }
+
     const instancias = await qb.getMany();
     const results: any[] = [];
     for (const inst of instancias) {
+      if (
+        inst.formulario?.categoria === 'historial' &&
+        !accesoHistorial.allowed
+      ) {
+        continue;
+      }
       const perm = this.getPermisoForUser(inst.formulario, user);
       const isDeleted = Boolean(inst.deletedAt);
       if (isDeleted && !perm?.canDelete) continue;
@@ -1224,6 +1355,172 @@ export class FormulariosService {
       );
     }
     return null;
+  }
+
+  private async evaluarAccesoHistorial(
+    user: AuthUser,
+    idUsuarioPaciente: number,
+  ): Promise<{ allowed: boolean; reason: string | null }> {
+    const rol = (user.rol || '').toUpperCase();
+    if (rol === 'DIRECTOR' || rol === 'SUPERUSUARIO') {
+      return {
+        allowed: false,
+        reason:
+          'Por confidencialidad médica, directores y superusuarios no pueden ver ni editar formularios de historial médico llenados.',
+      };
+    }
+
+    if (rol !== 'DOCTOR') {
+      return { allowed: true, reason: null };
+    }
+
+    let idPersona = user.idPersona;
+    if (!idPersona) {
+      const u = await this.usuariosRepository.findOne({
+        where: { idUsuario: user.idUsuario },
+        relations: ['persona'],
+      });
+      idPersona = u?.persona?.idPersona;
+    }
+
+    if (!idPersona) {
+      return {
+        allowed: false,
+        reason: 'No se pudo verificar tu perfil médico para acceder al historial.',
+      };
+    }
+
+    const doctor = await this.doctoresRepository.findOne({
+      where: { persona: { idPersona } },
+    });
+    if (!doctor) {
+      return {
+        allowed: false,
+        reason: 'No se encontró tu perfil de médico activo.',
+      };
+    }
+
+    const reservas = await this.reservasRepository.find({
+      where: {
+        doctor: { idDoctor: doctor.idDoctor },
+        usuario: { idUsuario: idUsuarioPaciente },
+      },
+    });
+
+    const ESTADOS_ACTIVOS = new Set(['PENDIENTE', 'PRESENTE', 'ATRASO']);
+    const tieneCitaPendiente = reservas.some((r) =>
+      ESTADOS_ACTIVOS.has(String(r.estado || '').toUpperCase()),
+    );
+    if (tieneCitaPendiente) {
+      return { allowed: true, reason: null };
+    }
+
+    const ESTADOS_ATENDIDOS = new Set([
+      'ATENDIDO',
+      'A-SIN-RESERVA',
+      'A-FUERA-HORARIO',
+    ]);
+    const ahora = new Date();
+    const hace7DiasMs = ahora.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+    const atendidoReciente = reservas.some((r) => {
+      const est = String(r.estado || '').toUpperCase();
+      if (!ESTADOS_ATENDIDOS.has(est)) return false;
+      const fechaRef = r.fechaAtendido || r.fechaCita;
+      if (!fechaRef) return false;
+      const fechaStr =
+        fechaRef instanceof Date
+          ? fechaRef.toISOString().slice(0, 10)
+          : String(fechaRef).slice(0, 10);
+      const refTime = new Date(`${fechaStr}T23:59:59`).getTime();
+      return refTime >= hace7DiasMs && new Date(`${fechaStr}T00:00:00`).getTime() <= ahora.getTime();
+    });
+
+    if (atendidoReciente) {
+      return { allowed: true, reason: null };
+    }
+
+    return {
+      allowed: false,
+      reason:
+        'Solo puedes ver, crear o editar historiales médicos de pacientes con cita pendiente o atendidos por ti dentro de los últimos 7 días.',
+    };
+  }
+
+  private async cancelarBorradoresVencidosHistorial(
+    idUsuarioDoctor: number,
+    idUsuarioPaciente: number,
+    idFormulario?: number,
+  ): Promise<void> {
+    const qb = this.instanciasRepository
+      .createQueryBuilder('i')
+      .innerJoin('i.formulario', 'f')
+      .where('f.categoria = :cat', { cat: 'historial' })
+      .andWhere('i.quienLlenoIdUsuario = :docUid', { docUid: idUsuarioDoctor })
+      .andWhere('i.paraQuienIdUsuario = :pacUid', { pacUid: idUsuarioPaciente })
+      .andWhere('i.estado IN (:...estados)', {
+        estados: ['guardado', 'borrador'],
+      });
+    if (idFormulario) {
+      qb.andWhere('i.idFormulario = :idForm', { idForm: idFormulario });
+    }
+    const drafts = await qb.getMany();
+    if (drafts.length > 0) {
+      await this.instanciasRepository.softDelete(
+        drafts.map((d) => d.idInstancia),
+      );
+    }
+
+    // Limpiar borradores de edición en instancias enviadas de historial
+    const editQb = this.instanciasRepository
+      .createQueryBuilder('i')
+      .innerJoin('i.formulario', 'f')
+      .where('f.categoria = :cat', { cat: 'historial' })
+      .andWhere('i.borradorEdicionPorIdUsuario = :docUid', {
+        docUid: idUsuarioDoctor,
+      })
+      .andWhere('i.paraQuienIdUsuario = :pacUid', { pacUid: idUsuarioPaciente });
+    if (idFormulario) {
+      editQb.andWhere('i.idFormulario = :idForm', { idForm: idFormulario });
+    }
+    const editDrafts = await editQb.getMany();
+    if (editDrafts.length > 0) {
+      await this.instanciasRepository.update(
+        editDrafts.map((e) => e.idInstancia),
+        {
+          borradorEdicionRespuestas: null,
+          borradorEdicionDefinicion: null,
+          borradorEdicionPorIdUsuario: null,
+          borradorEdicionEn: null,
+        },
+      );
+    }
+  }
+
+  private async assertAccesoHistorial(
+    formulario: Formulario,
+    user: AuthUser,
+    idUsuarioPaciente: number,
+  ): Promise<void> {
+    if (formulario?.categoria !== 'historial') return;
+    if (this.isPatientRole(user.rol)) {
+      if (idUsuarioPaciente !== user.idUsuario) {
+        throw new ForbiddenException('No puedes acceder al historial de otro paciente.');
+      }
+      return;
+    }
+
+    const acceso = await this.evaluarAccesoHistorial(user, idUsuarioPaciente);
+    if (!acceso.allowed) {
+      if ((user.rol || '').toUpperCase() === 'DOCTOR') {
+        await this.cancelarBorradoresVencidosHistorial(
+          user.idUsuario,
+          idUsuarioPaciente,
+          formulario.idFormulario,
+        );
+      }
+      throw new ForbiddenException(acceso.reason || 'Sin acceso clínico al historial.');
+    }
   }
 
   private puedeVerInstancia(

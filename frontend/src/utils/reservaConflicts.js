@@ -41,6 +41,17 @@ export function validarReagendacion({
   const horaInicio = normalizeHoraCita(nuevoSlot.horaInicioCita)
   const horaFin = normalizeHoraCita(nuevoSlot.horaFinCita)
 
+  if (fecha && horaInicio) {
+    const slotDate = new Date(`${fecha}T${horaInicio}`)
+    if (!Number.isNaN(slotDate.getTime()) && slotDate.getTime() <= Date.now()) {
+      return {
+        ok: false,
+        tipo: 'pasado',
+        mensaje: 'No se puede reagendar a una fecha u horario que ya pasó.',
+      }
+    }
+  }
+
   const conflictoPaciente = (reservasPaciente || []).find((r) => {
     if (getReservaRawIdString(r) === rawIdActual) return false
     return reservaSolapaEnFecha(r, fecha, horaInicio, horaFin)

@@ -101,7 +101,7 @@ const isDoctor = computed(() => role.value === 'DOCTOR')
 const isPatient = computed(() => ['ESTUDIANTE', 'DOCENTE', 'CONSULTOR', 'ADMINISTRATIVO'].includes(role.value))
 const showConfigMenu = computed(() => isSuper.value || isDirector.value)
 const tieneFotoPerfil = computed(() => Boolean(authStore.user?.foto))
-const showNotifications = computed(() => isSuper.value || isPatient.value || isDoctor.value)
+const showNotifications = computed(() => isPatient.value || isDoctor.value)
 
 const formulariosStore = useFormulariosStore()
 const showLlenarFormularios = computed(

@@ -117,8 +117,8 @@ const roleOptions = [
     { label: 'Todos los roles', value: 'TODOS' },
     { label: 'Doctor', value: 'doctor' },
     { label: 'Director', value: 'director' },
-    { label: 'Docente', value: 'teacher' },
-    { label: 'Estudiante', value: 'student' },
+    { label: 'Docente', value: 'docente' },
+    { label: 'Estudiante', value: 'estudiante' },
     { label: 'Administrativo', value: 'administrativo' },
     { label: 'Consultor', value: 'consultor' },
     { label: 'Superusuario', value: 'superusuario' }
@@ -172,7 +172,10 @@ const filteredUsers = computed(() => {
 
     if (roleFilter.value !== 'TODOS') {
         const filter = roleFilter.value.toLowerCase();
-        list = list.filter(u => u.roles && u.roles.some(r => r.tipoRol.toLowerCase().includes(filter)));
+        list = list.filter(u =>
+            Array.isArray(u.roles) &&
+            u.roles.some(r => (r?.tipoRol || '').toLowerCase().includes(filter))
+        );
     }
 
     if (search.value) {

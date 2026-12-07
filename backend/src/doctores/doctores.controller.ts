@@ -26,15 +26,21 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import {
+  ADMIN_ROLES,
+  PATIENT_ROLES,
+  STAFF_ROLES,
+} from '../auth/constants/roles.constants';
 
 @ApiTags('Doctores')
 @ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('doctores')
 export class DoctoresController {
   constructor(private readonly doctoresService: DoctoresService) {}
 
   @Post()
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Crear nuevo doctor' })
   @ApiResponse({
     status: 201,
@@ -51,6 +57,7 @@ export class DoctoresController {
   }
 
   @Get()
+  @Roles(...STAFF_ROLES)
   @ApiOperation({ summary: 'Obtener todos los doctores' })
   @ApiResponse({ status: 200, description: 'Doctores obtenidos exitosamente.' })
   findAll() {
@@ -58,7 +65,6 @@ export class DoctoresController {
   }
 
   @Patch('mios/contacto')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles('DOCTOR', 'SUPERUSUARIO')
   @ApiOperation({
     summary: 'Actualizar teléfono de emergencia y consentimiento de compartir',
@@ -74,6 +80,7 @@ export class DoctoresController {
   }
 
   @Get('especialidad/:id')
+  @Roles('SUPERUSUARIO', ...PATIENT_ROLES)
   @ApiOperation({
     summary: 'Obtener doctores por especialidad',
     description:
@@ -93,6 +100,7 @@ export class DoctoresController {
   }
 
   @Get('ultimo-atendido/usuario/:idUsuario/especialidad/:idEspecialidad')
+  @Roles('SUPERUSUARIO', ...PATIENT_ROLES)
   @ApiOperation({
     summary:
       'Obtener el último doctor que atendió a un usuario por especialidad',
@@ -120,6 +128,7 @@ export class DoctoresController {
   }
 
   @Get(':id')
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Obtener un doctor por ID' })
   @ApiResponse({ status: 200, description: 'Doctor obtenido exitosamente.' })
   @ApiResponse({ status: 404, description: 'Doctor no encontrado.' })
@@ -128,7 +137,7 @@ export class DoctoresController {
   }
 
   @Put(':id')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Actualizar doctor existente' })
   @ApiResponse({ status: 200, description: 'Doctor actualizado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Solicitud incorrecta.' })
@@ -144,7 +153,7 @@ export class DoctoresController {
   }
 
   @Delete(':id')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(...ADMIN_ROLES)
   @ApiOperation({ summary: 'Eliminar doctor' })
   @ApiResponse({ status: 200, description: 'Doctor eliminado exitosamente.' })
   @ApiResponse({ status: 404, description: 'Doctor no encontrado.' })

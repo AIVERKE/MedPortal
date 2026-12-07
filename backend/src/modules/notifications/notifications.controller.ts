@@ -6,17 +6,26 @@ import {
   Query,
   Req,
   ParseIntPipe,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import {
+  ApiBearerAuth,
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiQuery,
   ApiParam,
 } from '@nestjs/swagger';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { PATIENT_ROLES } from '../../auth/constants/roles.constants';
 import { NotificationsService } from './notifications.service';
 
 @ApiTags('Notificaciones')
+@ApiBearerAuth()
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles('DOCTOR', ...PATIENT_ROLES)
 @Controller('notificaciones')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
@@ -29,13 +38,21 @@ export class NotificationsController {
     type: Boolean,
     description: 'Filtrar solo notificaciones no leídas',
   })
+  @ApiQuery({
+    name: 'soloHoy',
+    required: false,
+    type: Boolean,
+    description: 'Filtrar solo notificaciones del día actual',
+  })
   @ApiResponse({ status: 200, description: 'Lista de notificaciones.' })
   findAll(
     @Req() req: { user: { idUsuario: number } },
     @Query('soloNoLeidas') soloNoLeidas?: string,
+    @Query('soloHoy') soloHoy?: string,
   ) {
     return this.notificationsService.findByUsuario(req.user.idUsuario, {
       soloNoLeidas: soloNoLeidas === 'true',
+      soloHoy: soloHoy === 'true',
     });
   }
 

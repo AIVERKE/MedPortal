@@ -19,10 +19,18 @@ export class ReservasSchedulerService {
     if (this.running) return;
     this.running = true;
     try {
-      const updated = await this.reservasService.markOverduePendientesAsAtraso();
-      if (updated > 0) {
+      const [updatedAtraso, updatedAtendido] = await Promise.all([
+        this.reservasService.markOverduePendientesAsAtraso(),
+        this.reservasService.markPresentesAtHoraFinAsAtendido(),
+      ]);
+      if (updatedAtraso > 0) {
         this.logger.log(
-          `Marcadas ${updated} reserva(s) PENDIENTE → ATRASO por hora fin vencida`,
+          `Marcadas ${updatedAtraso} reserva(s) PENDIENTE → ATRASO por hora fin vencida`,
+        );
+      }
+      if (updatedAtendido > 0) {
+        this.logger.log(
+          `Marcadas ${updatedAtendido} reserva(s) PRESENTE → ATENDIDO al llegar su hora fin`,
         );
       }
     } catch (err) {

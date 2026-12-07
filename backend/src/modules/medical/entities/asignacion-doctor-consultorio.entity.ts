@@ -55,6 +55,9 @@ export class AsignacionDoctorConsultorio {
   @Column({ name: 'horas_libres_mensuales', type: 'int', nullable: true })
   horasLibresMensuales: number | null;
 
+  @Column({ name: 'fecha_inicio', type: 'date', nullable: true })
+  fechaInicio: string | null;
+
   @Column({ name: 'activo', default: true })
   activo: boolean;
 
