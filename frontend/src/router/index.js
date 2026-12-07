@@ -229,7 +229,8 @@ router.beforeEach((to, from, next) => {
       '/catalogos-academicos',
       '/administrar/personas', '/administrar/estudiantes', '/administrar/docentes',
       '/administrar/administrativos', '/administrar/consultores', '/administrar/doctores',
-      '/admin/consejos', '/doctores', '/formularios'
+      '/admin/consejos', '/doctores', '/formularios',
+      '/doctor/home', '/doctor/agenda', '/director/home'
     ]
     if (isPatient && adminPages.includes(to.path)) {
       return next('/home')
