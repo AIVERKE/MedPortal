@@ -1079,7 +1079,9 @@ export class ReservasPacientesService {
     }
 
     reserva.estado = 'ABANDONO';
-    return await this.reservaPacienteRepository.save(reserva);
+    const saved = await this.reservaPacienteRepository.save(reserva);
+    await this.notificationsService.notifyReservationMissed(saved, 'ABANDONO');
+    return saved;
   }
 
   async markAsAttended(id: number, data: AtenderReservaDto) {
@@ -1284,6 +1286,21 @@ export class ReservasPacientesService {
       { idReservaPaciente: In(ids) },
       { estado: 'ATRASO' },
     );
+
+    const updatedReservas = await this.reservaPacienteRepository.find({
+      where: { idReservaPaciente: In(ids) },
+      relations: [
+        'usuario',
+        'usuario.persona',
+        'doctor',
+        'doctor.persona',
+        'especialidad',
+        'posta',
+      ],
+    });
+    for (const r of updatedReservas) {
+      await this.notificationsService.notifyReservationMissed(r, 'ATRASO');
+    }
 
     return ids.length;
   }

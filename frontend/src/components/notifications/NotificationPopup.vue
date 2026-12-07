@@ -1,4 +1,32 @@
 <template>
+  <v-snackbar
+    :model-value="toastVisible"
+    location="bottom right"
+    :timeout="6000"
+    color="indigo-darken-3"
+    rounded="lg"
+    elevation="6"
+    @update:model-value="(val) => { if (!val) notificationsStore.closeToast() }"
+  >
+    <div
+      class="d-flex align-start ga-3"
+      :class="{ 'cursor-pointer': toastClickable }"
+      @click="handleToastClick"
+    >
+      <v-icon size="22" class="mt-1">mdi-bell-ring-outline</v-icon>
+      <div class="flex-grow-1">
+        <div class="text-subtitle-2 font-weight-bold">{{ toastTitle }}</div>
+        <div class="text-caption">{{ toastMessage }}</div>
+        <div v-if="toastClickable" class="text-caption text-indigo-lighten-3 mt-1 font-weight-medium">
+          Toca para ver el detalle
+        </div>
+      </div>
+    </div>
+    <template #actions>
+      <v-btn icon="mdi-close" size="small" variant="text" @click.stop="notificationsStore.closeToast()" />
+    </template>
+  </v-snackbar>
+
   <v-dialog
     :model-value="!!currentPopup"
     persistent
@@ -120,15 +148,25 @@ import { useAuthStore } from '@/stores/auth'
 const router = useRouter()
 const notificationsStore = useNotificationsStore()
 const authStore = useAuthStore()
-const { currentPopup } = storeToRefs(notificationsStore)
+const {
+  currentPopup,
+  toastVisible,
+  toastTitle,
+  toastMessage,
+  toastClickable,
+} = storeToRefs(notificationsStore)
 
 const notificationType = computed(() => {
   const tipo = currentPopup.value?.tipo ?? ''
-  if (tipo === 'CITA_NUEVA_RESERVA') return 'success'
-  if (tipo.includes('24H') || tipo.includes('1H')) return 'warning'
-  if (tipo.includes('DIA') || tipo.includes('RESUMEN')) return 'info'
+  if (tipo === 'CITA_NUEVA_RESERVA' || tipo === 'CITA_CONFIRMADA_PACIENTE') return 'success'
+  if (tipo.includes('24H') || tipo.includes('10M') || tipo === 'CITA_PERDIDA' || tipo === 'CITA_CANCELADA') return 'warning'
+  if (tipo.includes('MEDIA_JORNADA') || tipo.includes('DIA') || tipo.includes('RESUMEN')) return 'info'
   return 'info'
 })
+
+const handleToastClick = async () => {
+  await notificationsStore.handleToastClick()
+}
 
 const isNewReservation = computed(() => currentPopup.value?.tipo === 'CITA_NUEVA_RESERVA')
 

@@ -36,12 +36,12 @@
 
       <div v-else-if="notifications.length === 0" class="pa-6 text-center text-medium-emphasis">
         <v-icon size="40" class="mb-2">mdi-bell-off-outline</v-icon>
-        <p class="text-body-2 mb-0">No tienes notificaciones</p>
+        <p class="text-body-2 mb-0">No tienes notificaciones hoy</p>
       </div>
 
-      <v-list v-else density="compact" class="py-0" max-height="360" style="overflow-y: auto;">
+      <v-list v-else density="compact" class="py-0" max-height="380" style="overflow-y: auto;">
         <v-list-item
-          v-for="item in notifications.slice(0, 10)"
+          v-for="item in notifications"
           :key="item.id"
           :class="{ 'bg-indigo-lighten-5': !item.leida }"
           @click="handleItemClick(item)"
@@ -72,13 +72,14 @@ const notificationsStore = useNotificationsStore()
 const { notifications, unreadCount, loading } = storeToRefs(notificationsStore)
 
 onMounted(() => {
-  notificationsStore.fetchNotifications()
+  notificationsStore.fetchNotifications(false, true)
 })
 
 const getIcon = (tipo) => {
-  if (tipo === 'CITA_NUEVA_RESERVA') return 'mdi-calendar-check'
-  if (tipo?.includes('RESUMEN')) return 'mdi-clipboard-text-clock-outline'
-  if (tipo?.includes('1H')) return 'mdi-bell-ring-outline'
+  if (tipo === 'CITA_NUEVA_RESERVA' || tipo === 'CITA_CONFIRMADA_PACIENTE') return 'mdi-calendar-check'
+  if (tipo === 'CITA_PERDIDA' || tipo === 'CITA_CANCELADA') return 'mdi-calendar-alert'
+  if (tipo?.includes('MEDIA_JORNADA') || tipo?.includes('RESUMEN')) return 'mdi-clipboard-text-clock-outline'
+  if (tipo?.includes('10M') || tipo?.includes('24H')) return 'mdi-bell-ring-outline'
   return 'mdi-calendar-clock'
 }
 
@@ -88,13 +89,11 @@ const truncate = (text, max) => {
 }
 
 const handleItemClick = async (item) => {
-  if (!item.leida) {
-    await notificationsStore.markAsRead(item.id)
-  }
+  await notificationsStore.openNotificationDetail(item)
 }
 
 const handleMarkAll = async () => {
   await notificationsStore.markAllAsRead()
-  await notificationsStore.fetchNotifications()
+  await notificationsStore.fetchNotifications(false, true)
 }
 </script>

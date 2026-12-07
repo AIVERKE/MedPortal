@@ -14,6 +14,7 @@ import { UsuariosService } from '../../usuarios/usuarios.service';
 import { MailService, AppointmentMailContext } from '../mail/mail.service';
 import {
   formatDisplayDate,
+  formatLaPazDateKey,
   formatTimeShort,
   getPersonaFullName,
 } from './utils/notification-date.util';
@@ -64,7 +65,7 @@ export class NotificationsService {
 
   async findByUsuario(
     idUsuario: number,
-    options?: { soloNoLeidas?: boolean; limit?: number },
+    options?: { soloNoLeidas?: boolean; soloHoy?: boolean; limit?: number },
   ): Promise<Notificacion[]> {
     const qb = this.notificacionRepository
       .createQueryBuilder('n')
@@ -74,6 +75,13 @@ export class NotificationsService {
 
     if (options?.soloNoLeidas) {
       qb.andWhere('n.leida = false');
+    }
+    if (options?.soloHoy) {
+      const todayKey = formatLaPazDateKey();
+      const startOfDay = new Date(`${todayKey}T00:00:00-04:00`);
+      const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+      qb.andWhere('n.fecha_creacion >= :startOfDay', { startOfDay });
+      qb.andWhere('n.fecha_creacion < :endOfDay', { endOfDay });
     }
     if (options?.limit) {
       qb.take(options.limit);
@@ -184,6 +192,27 @@ export class NotificationsService {
         return {
           titulo: 'Tu cita comienza pronto',
           mensaje: `Tu cita con Dr. ${doctorNombre} comienza en 1 hora (${hora}) en ${posta}.`,
+          metadata,
+        };
+
+      case NotificationType.CITA_RECORDATORIO_10M:
+        if (recipientRole === 'doctor') {
+          return {
+            titulo: 'Siguiente cita en 10 minutos',
+            mensaje: `Tienes una cita en 10 minutos (${hora}) con ${pacienteNombre} (${especialidad}).`,
+            metadata: { ...metadata, paciente: pacienteNombre },
+          };
+        }
+        return {
+          titulo: 'Tu cita es en 10 minutos',
+          mensaje: `Tu cita con Dr. ${doctorNombre} comienza en 10 minutos (${hora}) en ${posta}.`,
+          metadata,
+        };
+
+      case NotificationType.CITA_PERDIDA:
+        return {
+          titulo: 'Cita perdida',
+          mensaje: `No se registró tu asistencia a la cita del ${fecha} a las ${hora} con Dr. ${doctorNombre} (${especialidad}).`,
           metadata,
         };
 
@@ -373,24 +402,26 @@ export class NotificationsService {
 
     const idPaciente = reserva.usuario?.idUsuario;
     if (idPaciente) {
-      const msg = this.buildMessage(
-        reserva,
-        NotificationType.CITA_CANCELADA,
-        'paciente',
-      );
-      await this.createIfNotExists({
-        idUsuario: idPaciente,
-        tipo: NotificationType.CITA_CANCELADA,
-        titulo: msg.titulo,
-        mensaje: `${msg.mensaje} (Cancelada por ${cancelledByLabel}.)${nota}`,
-        metadata: { ...msg.metadata, cancelledBy, motivo: motivo?.trim() || null },
-        claveDedup: this.buildDedupKey(
+      if (cancelledBy === 'doctor') {
+        const msg = this.buildMessage(
+          reserva,
           NotificationType.CITA_CANCELADA,
-          reserva.idReservaPaciente,
-          idPaciente,
-          extra,
-        ),
-      });
+          'paciente',
+        );
+        await this.createIfNotExists({
+          idUsuario: idPaciente,
+          tipo: NotificationType.CITA_CANCELADA,
+          titulo: msg.titulo,
+          mensaje: `${msg.mensaje} (Cancelada por ${cancelledByLabel}.)${nota}`,
+          metadata: { ...msg.metadata, cancelledBy, motivo: motivo?.trim() || null },
+          claveDedup: this.buildDedupKey(
+            NotificationType.CITA_CANCELADA,
+            reserva.idReservaPaciente,
+            idPaciente,
+            extra,
+          ),
+        });
+      }
       await this.safeMail(() =>
         this.mailService.sendAppointmentCancelled(
           this.patientEmail(reserva),
@@ -401,24 +432,26 @@ export class NotificationsService {
 
     const doctorUsuario = await this.resolveDoctorUsuario(reserva);
     if (doctorUsuario) {
-      const msg = this.buildMessage(
-        reserva,
-        NotificationType.CITA_CANCELADA,
-        'doctor',
-      );
-      await this.createIfNotExists({
-        idUsuario: doctorUsuario.idUsuario,
-        tipo: NotificationType.CITA_CANCELADA,
-        titulo: msg.titulo,
-        mensaje: `${msg.mensaje} (Cancelada por ${cancelledByLabel}.)${nota}`,
-        metadata: { ...msg.metadata, cancelledBy, motivo: motivo?.trim() || null },
-        claveDedup: this.buildDedupKey(
+      if (cancelledBy === 'paciente') {
+        const msg = this.buildMessage(
+          reserva,
           NotificationType.CITA_CANCELADA,
-          reserva.idReservaPaciente,
-          doctorUsuario.idUsuario,
-          extra,
-        ),
-      });
+          'doctor',
+        );
+        await this.createIfNotExists({
+          idUsuario: doctorUsuario.idUsuario,
+          tipo: NotificationType.CITA_CANCELADA,
+          titulo: msg.titulo,
+          mensaje: `${msg.mensaje} (Cancelada por ${cancelledByLabel}.)${nota}`,
+          metadata: { ...msg.metadata, cancelledBy, motivo: motivo?.trim() || null },
+          claveDedup: this.buildDedupKey(
+            NotificationType.CITA_CANCELADA,
+            reserva.idReservaPaciente,
+            doctorUsuario.idUsuario,
+            extra,
+          ),
+        });
+      }
       await this.safeMail(() =>
         this.mailService.sendAppointmentCancelled(
           this.doctorEmail(reserva),
@@ -479,30 +512,6 @@ export class NotificationsService {
 
     const doctorUsuario = await this.resolveDoctorUsuario(reserva);
     if (doctorUsuario) {
-      const msg = this.buildMessage(
-        reserva,
-        NotificationType.CITA_REAGENDADA,
-        'doctor',
-      );
-      await this.createIfNotExists({
-        idUsuario: doctorUsuario.idUsuario,
-        tipo: NotificationType.CITA_REAGENDADA,
-        titulo: msg.titulo,
-        mensaje: nota ? `${msg.mensaje} Mensaje: ${nota}` : msg.mensaje,
-        idReservaPaciente: reserva.idReservaPaciente,
-        metadata: {
-          ...msg.metadata,
-          previousFechaCita: previousSlot.fechaCita,
-          previousHoraInicioCita: previousSlot.horaInicioCita,
-          motivo: nota || null,
-        },
-        claveDedup: this.buildDedupKey(
-          NotificationType.CITA_REAGENDADA,
-          reserva.idReservaPaciente,
-          doctorUsuario.idUsuario,
-          extra,
-        ),
-      });
       await this.safeMail(() =>
         this.mailService.sendAppointmentRescheduled(
           this.doctorEmail(reserva),
@@ -551,6 +560,89 @@ export class NotificationsService {
         recipientRole,
       ),
     );
+  }
+
+  async notifyReminder10m(
+    reserva: ReservaPaciente,
+    recipientRole: 'paciente' | 'doctor',
+    idUsuario: number,
+  ): Promise<void> {
+    if (!reserva.idReservaPaciente || !idUsuario) return;
+
+    const msg = this.buildMessage(
+      reserva,
+      NotificationType.CITA_RECORDATORIO_10M,
+      recipientRole,
+    );
+    await this.createIfNotExists({
+      idUsuario,
+      tipo: NotificationType.CITA_RECORDATORIO_10M,
+      titulo: msg.titulo,
+      mensaje: msg.mensaje,
+      idReservaPaciente: reserva.idReservaPaciente,
+      metadata: msg.metadata,
+      claveDedup: this.buildDedupKey(
+        NotificationType.CITA_RECORDATORIO_10M,
+        reserva.idReservaPaciente,
+        idUsuario,
+      ),
+    });
+  }
+
+  async notifyReservationMissed(
+    reserva: ReservaPaciente,
+    estadoFinal: 'ATRASO' | 'ABANDONO',
+  ): Promise<void> {
+    const idPaciente = reserva.usuario?.idUsuario;
+    if (!reserva.idReservaPaciente || !idPaciente) return;
+
+    const msg = this.buildMessage(
+      reserva,
+      NotificationType.CITA_PERDIDA,
+      'paciente',
+    );
+    await this.createIfNotExists({
+      idUsuario: idPaciente,
+      tipo: NotificationType.CITA_PERDIDA,
+      titulo: msg.titulo,
+      mensaje: msg.mensaje,
+      idReservaPaciente: reserva.idReservaPaciente,
+      metadata: { ...msg.metadata, estadoFinal },
+      claveDedup: this.buildDedupKey(
+        NotificationType.CITA_PERDIDA,
+        reserva.idReservaPaciente,
+        idPaciente,
+      ),
+    });
+  }
+
+  async notifyDoctorMidShiftRemaining(
+    idUsuarioDoctor: number,
+    idDoctor: number,
+    idAsignacion: number,
+    fechaKey: string,
+    restantes: number,
+  ): Promise<void> {
+    if (!idUsuarioDoctor) return;
+
+    const mensaje =
+      restantes === 1
+        ? 'Media jornada: te queda 1 paciente por atender hoy.'
+        : `Media jornada: te quedan ${restantes} pacientes por atender hoy.`;
+
+    await this.createIfNotExists({
+      idUsuario: idUsuarioDoctor,
+      tipo: NotificationType.DOCTOR_MEDIA_JORNADA,
+      titulo: 'Resumen de media jornada',
+      mensaje,
+      metadata: { fecha: fechaKey, restantes, idAsignacion },
+      claveDedup: this.buildDedupKey(
+        NotificationType.DOCTOR_MEDIA_JORNADA,
+        null,
+        idUsuarioDoctor,
+        `${idDoctor}:${idAsignacion}:${fechaKey}`,
+      ),
+    });
   }
 
   private toMailContext(reserva: ReservaPaciente): AppointmentMailContext {
