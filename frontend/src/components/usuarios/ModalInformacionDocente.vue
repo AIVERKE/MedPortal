@@ -38,8 +38,11 @@
                                 <v-icon size="16" class="me-2" color="primary">mdi-domain</v-icon>
                                 <span>Facultad</span>
                             </div>
-                            <v-text-field v-model="form.facultad" label="Facultad" variant="outlined" rounded="lg"
-                                bg-color="white" placeholder="Ej: Medicina"
+                            <v-select v-model="form.facultad"
+                                :items="facultadItems"
+                                label="Facultad" variant="outlined" rounded="lg"
+                                bg-color="white" :loading="loadingFacultades"
+                                no-data-text="No hay facultades disponibles"
                                 :rules="[v => !!v || 'La facultad es requerida']" />
                         </v-col>
 
@@ -82,6 +85,7 @@
 <script setup>
 import { ref, watch, computed } from 'vue';
 import { useDocentesStore } from '@/stores/docentes';
+import { useRegistroEstudianteStore } from '@/stores/registroEstudiante';
 import ModalMensaje from '../common/ModalMensaje.vue';
 
 const props = defineProps({
@@ -96,9 +100,23 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved']);
 
 const docentesStore = useDocentesStore();
+const registroStore = useRegistroEstudianteStore();
 const formRef = ref(null);
 const loading = ref(false);
+const loadingFacultades = ref(false);
+const facultades = ref([]);
 const isEdit = computed(() => !!props.docente);
+
+const facultadItems = computed(() => {
+    const items = (facultades.value || []).map(f => ({
+        title: f.nombre,
+        value: f.nombre
+    }));
+    if (form.value.facultad && !items.some(i => i.value === form.value.facultad)) {
+        items.unshift({ title: form.value.facultad, value: form.value.facultad });
+    }
+    return items;
+});
 
 const form = ref({
     numeroItem: '',
@@ -112,7 +130,7 @@ const msgTitle = ref('');
 const msgContent = ref('');
 const msgType = ref('success');
 
-watch(() => props.modelValue, (isOpen) => {
+watch(() => props.modelValue, async (isOpen) => {
     if (isOpen) {
         if (props.docente) {
             form.value = {
@@ -122,6 +140,14 @@ watch(() => props.modelValue, (isOpen) => {
             };
         } else {
             form.value = { numeroItem: '', facultad: '', interinoContratado: 'Titular' };
+        }
+        loadingFacultades.value = true;
+        try {
+            facultades.value = await registroStore.fetchFacultades();
+        } catch {
+            facultades.value = [];
+        } finally {
+            loadingFacultades.value = false;
         }
     }
 });
