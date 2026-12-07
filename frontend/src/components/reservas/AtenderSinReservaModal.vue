@@ -691,7 +691,10 @@ const confirmarSinReserva = async () => {
     }
 
     const payload = {
-        idUsuario: selectedPersona.value.idPersona,
+        idPersonaPaciente: selectedPersona.value.idPersona,
+        ...(selectedPersona.value.usuario?.idUsuario
+            ? { idUsuario: selectedPersona.value.usuario.idUsuario }
+            : {}),
         idEspecialidad,
         idPosta,
         idPersona,

@@ -252,11 +252,28 @@ export class ReservasPacientesService {
   }
 
   async createConsultaSinReserva(data: CreateConsultaSinReservaDto) {
-    const usuario = await this.usersService.findOneById(data.idUsuario);
-    if (!usuario)
-      throw new NotFoundException(
-        `Usuario con ID ${data.idUsuario} no encontrado.`,
+    let usuario;
+    if (data.idPersonaPaciente) {
+      usuario = await this.usersService.findOneByPersona(
+        data.idPersonaPaciente,
       );
+      if (!usuario) {
+        throw new NotFoundException(
+          'La persona seleccionada no tiene una cuenta de usuario asociada.',
+        );
+      }
+    } else if (data.idUsuario) {
+      usuario = await this.usersService.findOneById(data.idUsuario);
+      if (!usuario) {
+        throw new NotFoundException(
+          `Usuario con ID ${data.idUsuario} no encontrado.`,
+        );
+      }
+    } else {
+      throw new BadRequestException(
+        'Debe especificar idPersonaPaciente o idUsuario.',
+      );
+    }
 
     const especialidad = await this.especialidadService.findOne(
       data.idEspecialidad,
