@@ -52,6 +52,11 @@ export const useEspecialidadStore = defineStore('especialidad', () => {
       const res = await fetch(`${API_BASE}/especialidad-medica`, {
         headers: authStore.authHeaders()
       })
+      if (res.status === 404) {
+        especialidades.value = []
+        return
+      }
+      if (!res.ok) throw new Error('Error al cargar especialidades')
       const data = await res.json()
 
       especialidades.value = data.map((e) => ({

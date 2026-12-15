@@ -92,6 +92,12 @@ export const usePostasStore = defineStore('postas', () => {
     }
   }
 
+  const formatTimeWithSeconds = (value) => {
+    if (!value) return undefined
+    const str = String(value).trim()
+    return str.length === 5 ? `${str}:00` : str
+  }
+
   /* ======================
    * POST
    * ====================== */
@@ -103,10 +109,10 @@ export const usePostasStore = defineStore('postas', () => {
         direccion: data.direccion,
         telefono: data.telefono,
         ubicacionGps: data.ubicacionGps,
-        horarioAtencionMananaInicio: data.horarioAtencionMananaInicio + ":00",
-        horarioAtencionMananaFin: data.horarioAtencionMananaFin + ":00",
-        horarioAtencionTardeInicio: data.horarioAtencionTardeInicio + ":00",
-        horarioAtencionTardeFin: data.horarioAtencionTardeFin + ":00",
+        horarioAtencionMananaInicio: formatTimeWithSeconds(data.horarioAtencionMananaInicio),
+        horarioAtencionMananaFin: formatTimeWithSeconds(data.horarioAtencionMananaFin),
+        horarioAtencionTardeInicio: formatTimeWithSeconds(data.horarioAtencionTardeInicio),
+        horarioAtencionTardeFin: formatTimeWithSeconds(data.horarioAtencionTardeFin),
         activo: data.activo
       }
 
@@ -137,10 +143,10 @@ export const usePostasStore = defineStore('postas', () => {
         direccion: data.direccion,
         telefono: data.telefono,
         ubicacionGps: data.ubicacionGps,
-        horarioAtencionMananaInicio: data.horarioAtencionMananaInicio,
-        horarioAtencionMananaFin: data.horarioAtencionMananaFin,
-        horarioAtencionTardeInicio: data.horarioAtencionTardeInicio,
-        horarioAtencionTardeFin: data.horarioAtencionTardeFin,
+        horarioAtencionMananaInicio: formatTimeWithSeconds(data.horarioAtencionMananaInicio),
+        horarioAtencionMananaFin: formatTimeWithSeconds(data.horarioAtencionMananaFin),
+        horarioAtencionTardeInicio: formatTimeWithSeconds(data.horarioAtencionTardeInicio),
+        horarioAtencionTardeFin: formatTimeWithSeconds(data.horarioAtencionTardeFin),
         activo: data.activo
       }
 

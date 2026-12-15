@@ -5,6 +5,7 @@ import {
   Body,
   Put,
   Param,
+  Query,
   Delete,
   ParseIntPipe,
   UseGuards,
@@ -51,8 +52,14 @@ export class AsignacionDoctorConsultorioController {
   })
   @Get()
   @Roles(...ALL_ROLES)
-  findAll() {
-    return this.asignacionService.findAll();
+  findAll(@Query('idEspecialidadMedica') idEspecialidadMedica?: string) {
+    const parsedId =
+      idEspecialidadMedica !== undefined && idEspecialidadMedica !== ''
+        ? Number(idEspecialidadMedica)
+        : undefined;
+    return this.asignacionService.findAll(
+      parsedId !== undefined && !Number.isNaN(parsedId) ? parsedId : undefined,
+    );
   }
 
   @ApiOperation({

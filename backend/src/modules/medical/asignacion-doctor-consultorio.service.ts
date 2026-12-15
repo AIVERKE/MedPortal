@@ -91,8 +91,13 @@ export class AsignacionDoctorConsultorioService {
     return await this.asignacionRepository.save(nuevaAsignacion);
   }
 
-  async findAll(): Promise<AsignacionDoctorConsultorio[]> {
+  async findAll(
+    idEspecialidadMedica?: number,
+  ): Promise<AsignacionDoctorConsultorio[]> {
     const asignaciones = await this.asignacionRepository.find({
+      where: idEspecialidadMedica
+        ? { especialidad: { idEspecialidadMedica } }
+        : undefined,
       relations: [
         'doctor',
         'doctor.persona',

@@ -112,11 +112,15 @@ export const useConsejoDelDiaStore = defineStore('consejo_del_dia', () => {
                 headers: authStore.authHeaders(),
                 body: JSON.stringify(data)
             })
-            if (!res.ok) throw new Error('Error al crear el consejo')
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al crear el consejo')
+            }
             await fetchAllConsejos()
         } catch (err) {
             error.value = err.message || 'Error al crear el consejo'
             console.error('Error creating consejo:', err)
+            throw err
         } finally {
             loading.value = false
         }
@@ -134,11 +138,15 @@ export const useConsejoDelDiaStore = defineStore('consejo_del_dia', () => {
                 headers: authStore.authHeaders(),
                 body: JSON.stringify(data)
             })
-            if (!res.ok) throw new Error('Error al actualizar el consejo')
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al actualizar el consejo')
+            }
             await fetchAllConsejos()
         } catch (err) {
             error.value = err.message || 'Error al actualizar el consejo'
             console.error('Error updating consejo:', err)
+            throw err
         } finally {
             loading.value = false
         }
@@ -155,11 +163,15 @@ export const useConsejoDelDiaStore = defineStore('consejo_del_dia', () => {
                 method: 'DELETE',
                 headers: authStore.authHeaders()
             })
-            if (!res.ok) throw new Error('Error al eliminar el consejo')
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                throw new Error(errData.message || 'Error al eliminar el consejo')
+            }
             await fetchAllConsejos()
         } catch (err) {
             error.value = err.message || 'Error al eliminar el consejo'
             console.error('Error deleting consejo:', err)
+            throw err
         } finally {
             loading.value = false
         }
