@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { createApiError } from '@/utils/errorTimestamp'
-import { createNetworkError, isNetworkError } from '@/utils/networkError'
+import { createNetworkError, httpStatusErrorMessage, isNetworkError } from '@/utils/networkError'
 
 const API_BASE = import.meta.env.VITE_API_URL
 
@@ -27,7 +27,10 @@ export const useRegistroEstudianteStore = defineStore('registroEstudiante', () =
             data = {}
         }
         if (!res.ok) {
-            throw createApiError(data, 'Error en la solicitud al servidor')
+            throw createApiError(
+                data,
+                httpStatusErrorMessage(res.status, 'Error en la solicitud al servidor')
+            )
         }
         return data
     }
@@ -62,7 +65,10 @@ export const useRegistroEstudianteStore = defineStore('registroEstudiante', () =
                 data = {}
             }
             if (!res.ok) {
-                throw createApiError(data, 'No se pudo completar el registro')
+                throw createApiError(
+                    data,
+                    httpStatusErrorMessage(res.status, 'No se pudo completar el registro')
+                )
             }
             return data
         } finally {
@@ -85,7 +91,10 @@ export const useRegistroEstudianteStore = defineStore('registroEstudiante', () =
                 data = {}
             }
             if (!res.ok) {
-                throw createApiError(data, 'No se pudo completar el registro')
+                throw createApiError(
+                    data,
+                    httpStatusErrorMessage(res.status, 'No se pudo completar el registro')
+                )
             }
             return data
         } finally {

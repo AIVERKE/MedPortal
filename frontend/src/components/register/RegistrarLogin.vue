@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import logoDiv from '@/assets/LogoDiv.png'
 import logoBS from '@/assets/LogoBS.jpeg'
 import logoUmsa from '@/assets/Umsa-logo.svg'
@@ -252,8 +252,35 @@ const handleConfirmSuccess = () => {
     emit('back')
 }
 
+const CAPTCHA_AUTO_REFRESH_MS = 12 * 60 * 1000
+let captchaRefreshTimer = null
+
+const stopCaptchaTimer = () => {
+    if (captchaRefreshTimer) {
+        clearInterval(captchaRefreshTimer)
+        captchaRefreshTimer = null
+    }
+}
+
+const startCaptchaTimer = () => {
+    stopCaptchaTimer()
+    captchaRefreshTimer = setInterval(() => {
+        if (currentStep.value === 4) {
+            generateCaptcha()
+        }
+    }, CAPTCHA_AUTO_REFRESH_MS)
+}
+
+watch(currentStep, (step) => {
+    if (step === 4) {
+        generateCaptcha()
+        startCaptchaTimer()
+    } else {
+        stopCaptchaTimer()
+    }
+})
+
 onMounted(() => {
-    generateCaptcha()
     registroStore.fetchFacultades().then((data) => {
         facultades.value = data
     }).catch((error) => {
@@ -263,6 +290,10 @@ onMounted(() => {
             error?.timestamp
         )
     })
+})
+
+onBeforeUnmount(() => {
+    stopCaptchaTimer()
 })
 
 const handleCancel = () => {
