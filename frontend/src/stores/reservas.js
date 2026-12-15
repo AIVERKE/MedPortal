@@ -326,7 +326,10 @@ export const useReservasStore = defineStore('reservas', () => {
 
     try {
       const payload = {
-        idUsuario: Number(data.idUsuario),
+        ...(data.idUsuario ? { idUsuario: Number(data.idUsuario) } : {}),
+        ...(data.idPersonaPaciente
+          ? { idPersonaPaciente: Number(data.idPersonaPaciente) }
+          : {}),
         idEspecialidad: Number(data.idEspecialidad),
         idPosta: Number(data.idPosta),
         idPersona: Number(data.idPersona),
