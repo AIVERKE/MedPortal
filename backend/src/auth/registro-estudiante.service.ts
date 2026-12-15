@@ -54,7 +54,7 @@ export class RegistroEstudianteService {
       this.configService.get<string>('JWT_SECRET') ||
       'secret';
     const token = jwt.sign({ captcha }, secret, {
-      expiresIn: '5m',
+      expiresIn: '15m',
     });
 
     return { captchaText: captcha, captchaToken: token };
