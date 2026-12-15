@@ -315,13 +315,16 @@ const stats = ref({
 })
 
 const postaOptions = computed(() =>
-  (postasStore.postas || []).map((p) => ({ title: p.nombre, value: p.idPosta })),
+  (postasStore.postas || []).map((p) => ({
+    title: p.nombre,
+    value: p.id ?? p.idPosta,
+  })),
 )
 
 const especialidadOptions = computed(() =>
   (especialidadStore.especialidades || []).map((e) => ({
     title: e.nombre,
-    value: e.idEspecialidadMedica,
+    value: e.id ?? e.idEspecialidadMedica,
   })),
 )
 

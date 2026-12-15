@@ -450,7 +450,16 @@ const photoPreviewSrc = computed(() => {
 
 
 
-const buildPersonaPayload = () => ({ ...form.value });
+const buildPersonaPayload = () => {
+    const payload = { ...form.value };
+    if (!payload.fechaNacimiento || !String(payload.fechaNacimiento).trim()) {
+        delete payload.fechaNacimiento;
+    }
+    if (!payload.email || !String(payload.email).trim()) {
+        delete payload.email;
+    }
+    return payload;
+};
 
 
 
@@ -498,7 +507,9 @@ const initForm = () => {
 
             genero: props.persona.genero || '',
 
-            fechaNacimiento: props.persona.fechaNacimiento || '',
+            fechaNacimiento: props.persona.fechaNacimiento
+                ? String(props.persona.fechaNacimiento).slice(0, 10)
+                : '',
 
             celular: props.persona.celular || '',
 
